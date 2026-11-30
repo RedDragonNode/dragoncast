@@ -18,6 +18,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include "dragondock-client.hpp"
 #include "streamerbot-page.hpp"
 #include "obs-stream.hpp"
+#include <plugin-support.h>
 
 #include <obs-module.h>
 #include <util/config-file.h>
@@ -113,6 +114,12 @@ SettingsDialog::SettingsDialog(MultistreamDock *d, QWidget *parent) : QDialog(pa
 
 	auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
 	layout->addWidget(buttons);
+
+	/* Copyright and licence, as GPL v2 section 2c asks of interactive programs */
+	auto *copyright = new QLabel(T("Footer.Copyright").arg(QString::fromUtf8(PLUGIN_VERSION)), this);
+	copyright->setEnabled(false);
+	copyright->setAlignment(Qt::AlignCenter);
+	layout->addWidget(copyright);
 	connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
 
 	connect(nav, &QListWidget::currentRowChanged, this, [this, stack](int row) {
