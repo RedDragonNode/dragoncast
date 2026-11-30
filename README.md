@@ -35,14 +35,16 @@ A multistreaming plugin for OBS Studio 33 on Windows: stream to several platform
 
 ## Installation (OBS 33+, Windows)
 
-OBS 33 loads plugins from their own folder:
+Download the newest release from [Releases](https://github.com/RedDragonNode/dragoncast/releases).
 
-- Normal installation: `C:\ProgramData\obs-studio\plugins\dragoncast\`
+**Installer (recommended for a normal OBS install):** run `dragoncast-<version>-windows-x64-installer.exe`. It installs into `C:\ProgramData\obs-studio\plugins\dragoncast\`; for a portable OBS choose `<OBS folder>\plugins\dragoncast` instead. It asks for admin rights, warns while OBS is running, and DragonCast can be removed again in Windows' "Apps & features". The installer is not code-signed, so Windows SmartScreen may warn ("More info" → "Run anyway"). If you prefer, use the ZIP.
+
+**ZIP:** copy the folder `dragoncast` from the ZIP into the OBS plugins folder:
+
+- Normal install: `C:\ProgramData\obs-studio\plugins\dragoncast\` (`dragoncast.dll` and `data\`)
 - Portable OBS: `<OBS folder>\plugins\dragoncast\`
 
-That folder contains `dragoncast.dll` and the `data\` folder.
-
-Install [DragonDock](https://github.com/RedDragonNode/dragondock) as well (its own folder `plugins\dragondock\`): it provides the scenes dock, favourites, layouts and dock snapping.
+Install [DragonDock](https://github.com/RedDragonNode/dragondock) as well (its own folder `plugins\dragondock\`): it provides the scenes dock, favourites, layouts, dock snapping and the RedDragon theme.
 
 ## Usage
 
@@ -73,6 +75,12 @@ The OBS 33.0.3 sources, obs-deps and Qt6 are downloaded automatically (see `buil
 
 `src/third_party/browser-panel.hpp` is the panel interface of [obs-browser](https://github.com/obsproject/obs-browser) (GPL-2.0-or-later).
 
+The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php) from `installer/dragoncast.iss`; it lands in `release/`:
+
+```
+ISCC.exe /DVersion=1.0.0 installer\dragoncast.iss
+```
+
 ## Use of AI
 
 <!-- TODO (RedDragonNode): check and complete this in your own words before publishing. -->
@@ -100,7 +108,7 @@ DragonCast ist ein Multistream-Plugin für OBS Studio 33 unter Windows: gleichze
 - Das OBS-Design **RedDragon** (Stile Drachenrot, Glut, Nacht und ein eigener Stil) kommt mit DragonDock; seine Farben stellst du unter Werkzeuge → DragonDock-Einstellungen → Design ein.
 - Die Sprache richtet sich nach der Einstellung in OBS
 
-Installation unter OBS 33: `C:\ProgramData\obs-studio\plugins\dragoncast\` (portabel: `<OBS-Ordner>\plugins\dragoncast\`). Installiere dazu [DragonDock](https://github.com/RedDragonNode/dragondock) (eigener Ordner `plugins\dragondock\`): Es bringt Szenen-Dock, Favoriten, Layouts und das Einrasten der Docks.
+Installation unter OBS 33: am einfachsten mit dem Installer aus den [Releases](https://github.com/RedDragonNode/dragoncast/releases) (`dragoncast-<Version>-windows-x64-installer.exe`, nicht signiert, SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“), oder den Ordner `dragoncast` aus dem ZIP nach `C:\ProgramData\obs-studio\plugins\` kopieren (portabel: `<OBS-Ordner>\plugins\`). Installiere dazu [DragonDock](https://github.com/RedDragonNode/dragondock) (eigener Ordner `plugins\dragondock\`): Es bringt Szenen-Dock, Favoriten, Layouts und das Einrasten der Docks.
 
 Fehler meldest du bitte als Issue auf GitHub: <https://github.com/RedDragonNode/dragoncast/issues>, mit OBS-Log (**Hilfe → Logdateien → Aktuelle Logdatei hochladen**).
 
