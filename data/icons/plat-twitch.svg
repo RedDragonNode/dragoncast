@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- DragonCast: Twitch -->
+  <path d="M4 3 L20 3 L20 14 L15.5 18.5 L12 18.5 L9 21.5 L9 18.5 L4 18.5 Z" fill="#9146FF"/>
+  <path d="M6 5 L18 5 L18 13 L14.8 16.2 L11.5 16.2 L9.5 18.2 L9.5 16.2 L6 16.2 Z" fill="#FFFFFF"/>
+  <rect x="10.2" y="7.5" width="1.8" height="5" fill="#9146FF"/>
+  <rect x="14.2" y="7.5" width="1.8" height="5" fill="#9146FF"/>
+</svg>

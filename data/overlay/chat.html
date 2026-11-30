@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<!--
+DragonCast - multistreaming plugin for OBS Studio
+Copyright (C) 2026 RedDragonNode
+GPL-2.0-or-later
+
+Chat overlay for the "DragonCast Chat" source: connects to Streamer.bot's
+WebSocket server itself. Everything it needs comes in the address after "#"
+(set by DragonCast at runtime, never saved in the scene collection).
+-->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+	html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; height: 100%; }
+	body {
+		font-family: "Segoe UI", "Noto Sans", sans-serif;
+		color: #fff;
+		text-shadow: 0 0 3px #000, 0 0 2px #000;
+	}
+	#chat {
+		position: absolute; left: 0; right: 0; bottom: 0;
+		display: flex; flex-direction: column; justify-content: flex-end;
+		padding: 6px 8px; box-sizing: border-box;
+	}
+	.msg { line-height: 1.35; word-wrap: break-word; transition: opacity 0.6s ease; }
+	.msg.gone { opacity: 0; }
+	.msg img { height: 1.3em; vertical-align: middle; margin-right: 0.2em; }
+	.msg img.emote { height: 1.6em; margin: 0 0.1em; }
+	.name { font-weight: bold; }
+	.role { color: #ffc107; margin-right: 0.2em; }
+	.amount { color: #ffc107; margin-left: 0.3em; }
+</style>
+</head>
+<body>
+<div id="chat"></div>
+<script>
+(function () {
+	const p = new URLSearchParams(location.hash.slice(1));
+	const host = p.get("host") || "127.0.0.1";
+	const port = p.get("port") || "8080";
+	const endpoint = p.get("endpoint") || "/";
+	const password = p.get("pw") || "";
+	const platforms = (p.get("platforms") || "twitch,youtube,kick").split(",");
+	const fade = parseInt(p.get("fade") || "0", 10);
+	const max = parseInt(p.get("max") || "50", 10);
+	const showLogo = p.get("logo") !== "0";
+	const showBadges = p.get("badges") !== "0";
+	const chat = document.getElementById("chat");
+	document.body.style.fontSize = (parseInt(p.get("size") || "20", 10)) + "px";
+	const gap = parseInt(p.get("gap") || "4", 10);
+
+	const colors = { twitch: "#9146ff", youtube: "#ff3030", kick: "#53fc18" };
+
+	function at(o, path) {
+		return path.split(".").reduce((v, k) => (v && typeof v === "object") ? v[k] : undefined, o);
+	}
+	function text(o, paths) {
+		for (const path of paths) {
+			const v = at(o, path);
+			if (typeof v === "string" && v) return v;
+		}
+		return "";
+	}
+	function flag(o, paths) {
+		return paths.some(path => at(o, path) === true);
+	}
+	function list(o, paths) {
+		for (const path of paths) {
+			const v = at(o, path);
+			if (Array.isArray(v) && v.length) return v;
+		}
+		return [];
+	}
+	function esc(s) {
+		return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+	}
+	function imageOf(e) {
+		return text(e, ["imageUrl", "image_url", "url", "image.src", "image", "src"]);
+	}
+
+	function render(platform, data) {
+		const user = text(data, ["user.name", "user.displayName", "user.display_name", "user.userName",
+			"user.username", "user.login", "message.displayName", "displayName", "user_name", "userName",
+			"username", "sender.username"]);
+		const message = text(data, ["message.message", "message.text", "message.content", "text", "message", "content"]);
+		if (!user || !message) return;
+		const color = text(data, ["message.color", "user.color", "color"]) || colors[platform];
+
+		let html = "";
+		if (showLogo) html += `<img src="../icons/plat-${platform}.svg">`;
+		const badges = list(data, ["message.badges", "user.badges", "badges", "sender.identity.badges", "user.identity.badges"]);
+		if (showBadges) {
+			let any = false;
+			for (const b of badges) {
+				const url = imageOf(b);
+				if (url) { html += `<img src="${esc(url)}">`; any = true; }
+			}
+			if (!any) {
+				const role = at(data, "message.role") || at(data, "user.role") || 0;
+				if (role >= 4 || flag(data, ["user.isOwner", "user.isBroadcaster"])) html += `<span class="role">♛</span>`;
+				else if (role === 3 || flag(data, ["user.isModerator", "user.isMod"])) html += `<span class="role">🔧</span>`;
+				else if (flag(data, ["user.isSponsor", "user.isSubscribed", "message.subscriber"])) html += `<span class="role">★</span>`;
+			}
+		}
+		html += `<span class="name" style="color:${esc(color)}">${esc(user)}</span>: `;
+
+		/* Emotes by their word, and Kick's [emote:id:name] */
+		const emotes = {};
+		for (const e of list(data, ["message.emotes", "emotes", "parts", "message.parts"])) {
+			const name = text(e, ["name", "code", "text"]);
+			let url = imageOf(e);
+			if (!url && platform === "kick" && e.id) url = `https://files.kick.com/emotes/${e.id}/fullsize`;
+			if (name && url) emotes[name] = url;
+		}
+		const words = part => part.split(" ").map(w => emotes[w]
+			? `<img class="emote" src="${esc(emotes[w])}" title="${esc(w)}">` : esc(w)).join(" ");
+		let out = "", pos = 0;
+		const kick = /\[emote:(\d+):([^\]]*)\]/g;
+		let m;
+		while ((m = kick.exec(message))) {
+			out += words(message.slice(pos, m.index));
+			out += `<img class="emote" src="https://files.kick.com/emotes/${m[1]}/fullsize" title="${esc(m[2])}">`;
+			pos = m.index + m[0].length;
+		}
+		out += words(message.slice(pos));
+		html += out;
+
+		const div = document.createElement("div");
+		div.className = "msg";
+		div.style.marginBottom = gap + "px";
+		div.innerHTML = html;
+		chat.appendChild(div);
+		while (chat.children.length > max) chat.removeChild(chat.firstChild);
+		if (fade > 0) {
+			setTimeout(() => div.classList.add("gone"), fade * 1000);
+			setTimeout(() => div.remove(), fade * 1000 + 700);
+		}
+	}
+
+	/* SHA-256 of its own: the page is not a "secure context", so the
+	 * browser's crypto.subtle is not available */
+	function sha256(bytes) {
+		const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+			0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+			0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+			0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+			0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+			0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+			0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+			0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+		const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+		const len = bytes.length;
+		const total = ((len + 9 + 63) >> 6) << 6;
+		const data = new Uint8Array(total);
+		data.set(bytes);
+		data[len] = 0x80;
+		const bits = len * 8;
+		data[total - 4] = (bits >>> 24) & 255; data[total - 3] = (bits >>> 16) & 255;
+		data[total - 2] = (bits >>> 8) & 255; data[total - 1] = bits & 255;
+		data[total - 5] = Math.floor(bits / 0x100000000) & 255;
+		const w = new Uint32Array(64);
+		const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+		for (let off = 0; off < total; off += 64) {
+			for (let i = 0; i < 16; i++)
+				w[i] = (data[off + 4 * i] << 24) | (data[off + 4 * i + 1] << 16) | (data[off + 4 * i + 2] << 8) | data[off + 4 * i + 3];
+			for (let i = 16; i < 64; i++) {
+				const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+				const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+				w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+			}
+			let [a, b, c, d, e, f, g, h] = H;
+			for (let i = 0; i < 64; i++) {
+				const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+				const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+				h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+			}
+			H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+			H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+		}
+		const out = new Uint8Array(32);
+		H.forEach((v, i) => { out[4 * i] = v >>> 24; out[4 * i + 1] = (v >>> 16) & 255; out[4 * i + 2] = (v >>> 8) & 255; out[4 * i + 3] = v & 255; });
+		return out;
+	}
+
+	async function sha256b64(s) {
+		return btoa(String.fromCharCode(...sha256(new TextEncoder().encode(s))));
+	}
+
+	function subscribe(ws) {
+		const events = {};
+		if (platforms.includes("twitch")) events.Twitch = ["ChatMessage"];
+		if (platforms.includes("youtube")) events.YouTube = ["Message"];
+		if (platforms.includes("kick")) events.Kick = ["ChatMessage"];
+		ws.send(JSON.stringify({ request: "Subscribe", id: "dc-sub", events }));
+	}
+
+	function connect() {
+		const ws = new WebSocket(`ws://${host}:${port}${endpoint}`);
+		ws.onmessage = async ev => {
+			let o;
+			try { o = JSON.parse(ev.data); } catch (e) { return; }
+			if (o.request === "Hello") {
+				if (o.authentication && password) {
+					const secret = await sha256b64(password + o.authentication.salt);
+					const auth = await sha256b64(secret + o.authentication.challenge);
+					ws.send(JSON.stringify({ request: "Authenticate", id: "dc-auth", authentication: auth }));
+				} else {
+					subscribe(ws);
+				}
+				return;
+			}
+			if (o.id === "dc-auth") {
+				if (o.status !== "error") subscribe(ws);
+				return;
+			}
+			if (o.event && o.data) {
+				const platform = String(o.event.source).toLowerCase();
+				if (platforms.includes(platform)) render(platform, o.data);
+			}
+		};
+		ws.onclose = () => setTimeout(connect, 5000);
+	}
+	connect();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,587 @@
+/*
+DragonCast - multistreaming plugin for OBS Studio
+Copyright (C) 2026 RedDragonNode
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+*/
+
+#include "streamerbot.hpp"
+#include "net-websocket.hpp"
+
+#include <obs-module.h>
+#include <plugin-support.h>
+
+#include <QCryptographicHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QStringList>
+
+static QString T(const char *key)
+{
+	return QString::fromUtf8(obs_module_text(key));
+}
+
+/* Streamer.bot's name of a platform */
+static QString PlatformKey(int platform)
+{
+	switch (platform) {
+	case PlatformTwitch:
+		return QStringLiteral("twitch");
+	case PlatformYouTube:
+		return QStringLiteral("youtube");
+	default:
+		return QStringLiteral("kick");
+	}
+}
+
+static int PlatformOf(const QString &source)
+{
+	const QString s = source.toLower();
+	if (s == QLatin1String("twitch"))
+		return PlatformTwitch;
+	if (s == QLatin1String("youtube"))
+		return PlatformYouTube;
+	if (s == QLatin1String("kick"))
+		return PlatformKick;
+	return -1;
+}
+
+/* ---- Reading payloads: field names differ between platforms and versions,
+ * so each value is looked up under the names Streamer.bot uses for it ---- */
+
+static QJsonValue At(const QJsonObject &o, const QString &path)
+{
+	QJsonValue v = o;
+	for (const QString &part : path.split(QLatin1Char('.'))) {
+		if (!v.isObject())
+			return QJsonValue();
+		v = v.toObject().value(part);
+	}
+	return v;
+}
+
+static QString Text(const QJsonObject &o, const QStringList &paths)
+{
+	for (const QString &path : paths) {
+		const QJsonValue v = At(o, path);
+		if (v.isString() && !v.toString().isEmpty())
+			return v.toString();
+	}
+	return QString();
+}
+
+static double Number(const QJsonObject &o, const QStringList &paths, double fallback = -1)
+{
+	for (const QString &path : paths) {
+		const QJsonValue v = At(o, path);
+		if (v.isDouble())
+			return v.toDouble();
+		if (v.isString()) {
+			bool ok = false;
+			const double d = v.toString().toDouble(&ok);
+			if (ok)
+				return d;
+		}
+	}
+	return fallback;
+}
+
+static bool Flag(const QJsonObject &o, const QStringList &paths)
+{
+	for (const QString &path : paths) {
+		const QJsonValue v = At(o, path);
+		if (v.isBool())
+			return v.toBool();
+	}
+	return false;
+}
+
+static const QStringList UserPaths = {
+	QStringLiteral("user.name"),
+	QStringLiteral("user.displayName"),
+	QStringLiteral("user.display_name"),
+	QStringLiteral("user.userName"),
+	QStringLiteral("user.username"),
+	QStringLiteral("user.login"),
+	QStringLiteral("message.displayName"),
+	QStringLiteral("displayName"),
+	QStringLiteral("user_name"),
+	QStringLiteral("userName"),
+	QStringLiteral("username"),
+	QStringLiteral("sender.username"),
+	QStringLiteral("user_login"),
+	QStringLiteral("user"),
+	QStringLiteral("name"),
+};
+
+static const QStringList TextPaths = {
+	QStringLiteral("message.message"), QStringLiteral("message.text"),
+	QStringLiteral("message.content"), QStringLiteral("text"),
+	QStringLiteral("message"),         QStringLiteral("content"),
+	QStringLiteral("rawInput"),
+};
+
+/* Badge or emote lists: wherever the platform puts them */
+static QList<ChatImage> Images(const QJsonObject &o, const QStringList &paths, const QStringList &namePaths,
+			       bool kickEmotes = false)
+{
+	QList<ChatImage> list;
+	for (const QString &path : paths) {
+		const QJsonValue v = At(o, path);
+		if (!v.isArray())
+			continue;
+		for (const QJsonValue &item : v.toArray()) {
+			const QJsonObject e = item.toObject();
+			ChatImage image;
+			image.name = Text(e, namePaths);
+			image.url =
+				Text(e, {QStringLiteral("imageUrl"), QStringLiteral("image_url"), QStringLiteral("url"),
+					 QStringLiteral("image.src"), QStringLiteral("image"), QStringLiteral("src")});
+			/* Kick emotes come with their id only */
+			const QString id = Text(e, {QStringLiteral("id")});
+			if (image.url.isEmpty() && !id.isEmpty() && kickEmotes)
+				image.url = QStringLiteral("https://files.kick.com/emotes/%1/fullsize").arg(id);
+			if (!image.name.isEmpty() || !image.url.isEmpty())
+				list.append(image);
+		}
+		if (!list.isEmpty())
+			break;
+	}
+	return list;
+}
+
+/* The event's field names, for the log when something could not be read */
+static QString Keys(const QJsonObject &o, const QString &prefix = QString())
+{
+	QStringList keys;
+	for (auto it = o.begin(); it != o.end(); ++it) {
+		const QString name = prefix + it.key();
+		if (it.value().isObject() && prefix.count(QLatin1Char('.')) < 3)
+			keys << Keys(it.value().toObject(), name + QLatin1Char('.'));
+		else if (it.value().isArray() && it.value().toArray().first().isObject())
+			keys << Keys(it.value().toArray().first().toObject(), name + QStringLiteral("[]."));
+		else
+			keys << name;
+	}
+	return keys.join(QStringLiteral(", "));
+}
+
+/* ======================================================================== */
+
+StreamerBot *StreamerBot::Instance()
+{
+	static StreamerBot *instance = new StreamerBot();
+	return instance;
+}
+
+bool StreamerBot::Active() const
+{
+	return AccountManager::Instance()->StreamerBot().enabled;
+}
+
+bool StreamerBot::Covers(int platform) const
+{
+	return platform >= 0 && platform < PlatformCount && started && Active() && ready && seen[platform];
+}
+
+bool StreamerBot::CanSend(int platform) const
+{
+	return Covers(platform) && authenticated;
+}
+
+void StreamerBot::Start()
+{
+	if (started)
+		return;
+	started = true;
+	socket = new WebSocketClient(this);
+	connect(socket, &WebSocketClient::Connected, this, [this]() { SetStatus(T("Sb.Waiting")); });
+	connect(socket, &WebSocketClient::TextReceived, this, &StreamerBot::OnText);
+	connect(socket, &WebSocketClient::Disconnected, this, [this](const QString &reason) {
+		const bool was = ready;
+		ready = false;
+		authenticated = false;
+		if (was)
+			ChatHub::Instance()->NotifyInfo();
+		if (!started || !Active())
+			return;
+		if (status != T("Sb.WrongPassword") && status != T("Sb.NeedPassword"))
+			SetStatus(T("Sb.Offline").arg(reason));
+		retry.start();
+	});
+	retry.setSingleShot(true);
+	retry.setInterval(5000);
+	connect(&retry, &QTimer::timeout, this, [this]() {
+		if (started && Active() && !socket->IsOpen())
+			Reconnect();
+	});
+	connect(AccountManager::Instance(), &AccountManager::StreamerBotChanged, this, &StreamerBot::Reconnect);
+	Reconnect();
+}
+
+void StreamerBot::Stop()
+{
+	if (!started)
+		return;
+	started = false;
+	retry.stop();
+	disconnect(AccountManager::Instance(), nullptr, this, nullptr);
+	if (socket)
+		socket->Close();
+	ready = false;
+}
+
+void StreamerBot::Reconnect()
+{
+	retry.stop();
+	socket->Close();
+	ready = false;
+	authenticated = false;
+	pending.clear();
+	for (int p = 0; p < PlatformCount; p++) {
+		seen[p] = false;
+		info[p] = StreamInfoEntry();
+		info[p].platform = p;
+		info[p].label = QStringLiteral("Streamer.bot");
+	}
+	ChatHub::Instance()->NotifyInfo();
+
+	const StreamerBotSettings s = AccountManager::Instance()->StreamerBot();
+	if (!s.enabled) {
+		SetStatus(T("Sb.Off"));
+		return;
+	}
+	SetStatus(T("Sb.Connecting"));
+	const QString url = QStringLiteral("ws://%1:%2%3").arg(s.host).arg(s.port).arg(s.endpoint);
+	socket->Open(url);
+}
+
+void StreamerBot::SetStatus(const QString &text)
+{
+	if (status == text)
+		return;
+	status = text;
+	emit StatusChanged();
+}
+
+void StreamerBot::Request(const QString &name, QJsonObject body)
+{
+	const QString id = QStringLiteral("dc%1").arg(++nextId);
+	body.insert(QStringLiteral("request"), name);
+	body.insert(QStringLiteral("id"), id);
+	pending.insert(id, name);
+	socket->Send(QJsonDocument(body).toJson(QJsonDocument::Compact));
+}
+
+void StreamerBot::OnText(const QByteArray &text)
+{
+	const QJsonObject o = QJsonDocument::fromJson(text).object();
+	if (o.isEmpty())
+		return;
+	if (o.value(QStringLiteral("request")).toString() == QLatin1String("Hello")) {
+		OnHello(o);
+		return;
+	}
+	if (o.value(QStringLiteral("event")).isObject()) {
+		const QJsonObject e = o.value(QStringLiteral("event")).toObject();
+		OnEvent(e.value(QStringLiteral("source")).toString(), e.value(QStringLiteral("type")).toString(),
+			o.value(QStringLiteral("data")).toObject());
+		return;
+	}
+	if (o.contains(QStringLiteral("id")))
+		OnResponse(o);
+}
+
+void StreamerBot::OnHello(const QJsonObject &hello)
+{
+	version = At(hello, QStringLiteral("info.version")).toString();
+	const QJsonObject auth = hello.value(QStringLiteral("authentication")).toObject();
+	const QString password = AccountManager::Instance()->StreamerBot().password;
+	if (!auth.isEmpty()) {
+		if (password.isEmpty()) {
+			SetStatus(T("Sb.NeedPassword"));
+			socket->Close();
+			return;
+		}
+		/* base64(sha256(base64(sha256(password + salt)) + challenge)) */
+		const QByteArray secret =
+			QCryptographicHash::hash((password + auth.value(QStringLiteral("salt")).toString()).toUtf8(),
+						 QCryptographicHash::Sha256)
+				.toBase64();
+		const QByteArray answer =
+			QCryptographicHash::hash(secret + auth.value(QStringLiteral("challenge")).toString().toUtf8(),
+						 QCryptographicHash::Sha256)
+				.toBase64();
+		Request(QStringLiteral("Authenticate"),
+			QJsonObject{{QStringLiteral("authentication"), QString::fromLatin1(answer)}});
+		return;
+	}
+	/* No password on the server: reading works, sending does not */
+	authenticated = false;
+	Subscribe();
+}
+
+void StreamerBot::Subscribe()
+{
+	ready = true;
+	SetStatus(version.isEmpty() ? T("Sb.Connected") : T("Sb.ConnectedVersion").arg(version));
+	const QJsonObject events{
+		{QStringLiteral("Twitch"),
+		 QJsonArray{QStringLiteral("ChatMessage"), QStringLiteral("Follow"), QStringLiteral("Sub"),
+			    QStringLiteral("ReSub"), QStringLiteral("GiftSub"), QStringLiteral("GiftBomb"),
+			    QStringLiteral("Cheer"), QStringLiteral("Raid"), QStringLiteral("RewardRedemption"),
+			    QStringLiteral("ViewerCountUpdate"), QStringLiteral("StreamUpdate"),
+			    QStringLiteral("StreamOnline"), QStringLiteral("StreamOffline")}},
+		{QStringLiteral("YouTube"),
+		 QJsonArray{QStringLiteral("Message"), QStringLiteral("SuperChat"), QStringLiteral("SuperSticker"),
+			    QStringLiteral("NewSponsor"), QStringLiteral("MemberMileStone"),
+			    QStringLiteral("MembershipGift"), QStringLiteral("NewSubscriber"),
+			    QStringLiteral("BroadcastStarted"), QStringLiteral("BroadcastUpdated"),
+			    QStringLiteral("BroadcastEnded"), QStringLiteral("StatisticsUpdated")}},
+		{QStringLiteral("Kick"),
+		 QJsonArray{QStringLiteral("ChatMessage"), QStringLiteral("Follow"), QStringLiteral("Subscription"),
+			    QStringLiteral("Resubscription"), QStringLiteral("GiftSubscription"),
+			    QStringLiteral("MassGiftSubscription"), QStringLiteral("KicksGifted"),
+			    QStringLiteral("RewardRedemption"), QStringLiteral("ViewerCountUpdate"),
+			    QStringLiteral("ChannelUpdate"), QStringLiteral("StreamOnline"),
+			    QStringLiteral("StreamOffline")}},
+	};
+	Request(QStringLiteral("Subscribe"), QJsonObject{{QStringLiteral("events"), events}});
+	Request(QStringLiteral("GetBroadcaster"), QJsonObject());
+	ChatHub::Instance()->NotifyInfo();
+}
+
+void StreamerBot::OnResponse(const QJsonObject &response)
+{
+	const QString request = pending.take(response.value(QStringLiteral("id")).toString());
+	const bool ok = response.value(QStringLiteral("status")).toString() != QLatin1String("error");
+	if (request == QLatin1String("Authenticate")) {
+		if (!ok) {
+			SetStatus(T("Sb.WrongPassword"));
+			socket->Close();
+			return;
+		}
+		authenticated = true;
+		Subscribe();
+	} else if (request == QLatin1String("GetBroadcaster")) {
+		/* Platforms signed in to Streamer.bot: "connected" lists them,
+		 * "platforms" has the details */
+		const QJsonValue connected = response.value(QStringLiteral("connected"));
+		for (const QJsonValue &v : connected.toArray()) {
+			const int p = PlatformOf(v.toString());
+			if (p >= 0)
+				MarkSeen(p);
+		}
+		const QJsonObject platforms = response.value(QStringLiteral("platforms")).toObject();
+		for (auto it = platforms.begin(); it != platforms.end(); ++it) {
+			const int p = PlatformOf(it.key());
+			if (p < 0)
+				continue;
+			const QString name =
+				Text(it.value().toObject(),
+				     {QStringLiteral("broadcastUserName"), QStringLiteral("broadcastUser"),
+				      QStringLiteral("broadcasterUserName"), QStringLiteral("broadcasterLogin")});
+			if (!name.isEmpty())
+				info[p].label = QStringLiteral("%1 (Streamer.bot)").arg(name);
+			MarkSeen(p);
+		}
+		ChatHub::Instance()->NotifyInfo();
+	} else if (request == QLatin1String("SendMessage") && !ok) {
+		const QString error = response.value(QStringLiteral("error")).toString();
+		for (int p = 0; p < PlatformCount; p++)
+			if (Covers(p))
+				emit ChatHub::Instance()
+					-> SendFailed(p, error.isEmpty() ? T("Chat.CannotSend") : error);
+	}
+}
+
+void StreamerBot::MarkSeen(int platform)
+{
+	if (seen[platform])
+		return;
+	seen[platform] = true;
+	ChatHub::Instance()->NotifyInfo();
+}
+
+void StreamerBot::Send(int platform, const QString &text)
+{
+	if (!CanSend(platform) || text.trimmed().isEmpty())
+		return;
+	Request(QStringLiteral("SendMessage"), QJsonObject{{QStringLiteral("platform"), PlatformKey(platform)},
+							   {QStringLiteral("message"), text},
+							   {QStringLiteral("bot"), false},
+							   {QStringLiteral("internal"), true}});
+}
+
+QList<StreamInfoEntry> StreamerBot::Entries() const
+{
+	QList<StreamInfoEntry> list;
+	for (int p = 0; p < PlatformCount; p++)
+		if (Covers(p))
+			list.append(info[p]);
+	return list;
+}
+
+void StreamerBot::OnEvent(const QString &source, const QString &type, const QJsonObject &data)
+{
+	const int p = PlatformOf(source);
+	if (p < 0)
+		return;
+	MarkSeen(p);
+
+	ChatHub *hub = ChatHub::Instance();
+	const QDateTime now = QDateTime::currentDateTime();
+	const QString user = Text(data, UserPaths);
+	bool understood = true;
+
+	auto activity = [&](const QString &kind, const QString &who, const QString &detail) {
+		if (who.isEmpty())
+			understood = false;
+		ActivityEvent a;
+		a.platform = p;
+		a.type = kind;
+		a.user = who.isEmpty() ? T("Sb.Someone") : who;
+		a.detail = detail;
+		a.time = now;
+		hub->AddActivity(a);
+	};
+	auto count = [&](const QStringList &paths, const char *key) {
+		const double n = Number(data, paths);
+		return n >= 0 ? T(key).arg((qint64)n) : QString();
+	};
+	auto setInfo = [&](std::function<void(StreamInfoEntry &)> change) {
+		change(info[p]);
+		hub->NotifyInfo();
+	};
+
+	if (type == QLatin1String("ChatMessage") || type == QLatin1String("Message")) {
+		ChatMessage m;
+		m.platform = p;
+		m.author = user;
+		m.text = Text(data, TextPaths);
+		m.color = Text(data, {QStringLiteral("message.color"), QStringLiteral("user.color"),
+				      QStringLiteral("color")});
+		m.time = now;
+		const double role = Number(data, {QStringLiteral("message.role"), QStringLiteral("user.role")}, 0);
+		m.owner = role >= 4 ||
+			  Flag(data, {QStringLiteral("user.isOwner"), QStringLiteral("user.isBroadcaster")});
+		m.moderator = role == 3 ||
+			      Flag(data, {QStringLiteral("user.isModerator"), QStringLiteral("user.isMod")});
+		m.member = Flag(data, {QStringLiteral("message.subscriber"), QStringLiteral("user.isSponsor"),
+				       QStringLiteral("user.isSubscribed"), QStringLiteral("user.subscribed")});
+		m.badges = Images(data,
+				  {QStringLiteral("message.badges"), QStringLiteral("user.badges"),
+				   QStringLiteral("badges"), QStringLiteral("sender.identity.badges"),
+				   QStringLiteral("user.identity.badges")},
+				  {QStringLiteral("name"), QStringLiteral("type"), QStringLiteral("text"),
+				   QStringLiteral("title")});
+		m.emotes = Images(data,
+				  {QStringLiteral("message.emotes"), QStringLiteral("emotes"), QStringLiteral("parts"),
+				   QStringLiteral("message.parts")},
+				  {QStringLiteral("name"), QStringLiteral("code"), QStringLiteral("text")},
+				  p == PlatformKick);
+		understood = !m.author.isEmpty() && !m.text.isEmpty();
+		if (understood)
+			hub->AddMessage(m);
+	} else if (type == QLatin1String("Follow") || type == QLatin1String("NewSubscriber")) {
+		activity(QStringLiteral("follow"), user, QString());
+	} else if (type == QLatin1String("Sub") || type == QLatin1String("Subscription") ||
+		   type == QLatin1String("NewSponsor")) {
+		activity(p == PlatformYouTube ? QStringLiteral("member") : QStringLiteral("sub"), user,
+			 Text(data, {QStringLiteral("levelName"), QStringLiteral("tier")}));
+	} else if (type == QLatin1String("ReSub") || type == QLatin1String("Resubscription")) {
+		activity(QStringLiteral("resub"), user,
+			 count({QStringLiteral("cumulativeMonths"), QStringLiteral("months"),
+				QStringLiteral("duration")},
+			       "Sb.Months"));
+	} else if (type == QLatin1String("MemberMileStone")) {
+		activity(QStringLiteral("milestone"), user,
+			 count({QStringLiteral("months"), QStringLiteral("memberMonths")}, "Sb.Months"));
+	} else if (type == QLatin1String("GiftSub") || type == QLatin1String("GiftSubscription")) {
+		activity(QStringLiteral("gift"), user,
+			 Text(data, {QStringLiteral("recipientDisplayName"), QStringLiteral("recipient.userName"),
+				     QStringLiteral("recipient.name"), QStringLiteral("recipientUsername")}));
+	} else if (type == QLatin1String("GiftBomb") || type == QLatin1String("MassGiftSubscription") ||
+		   type == QLatin1String("MembershipGift")) {
+		activity(QStringLiteral("gift"), user,
+			 count({QStringLiteral("gifts"), QStringLiteral("total"), QStringLiteral("count"),
+				QStringLiteral("subBombCount"), QStringLiteral("quantity")},
+			       "Sb.Gifts"));
+	} else if (type == QLatin1String("Cheer")) {
+		activity(QStringLiteral("cheer"), user,
+			 count({QStringLiteral("message.bits"), QStringLiteral("bits")}, "Sb.Bits"));
+	} else if (type == QLatin1String("KicksGifted")) {
+		activity(QStringLiteral("cheer"), user,
+			 count({QStringLiteral("kicks"), QStringLiteral("amount"), QStringLiteral("gift.amount")},
+			       "Sb.Kicks"));
+	} else if (type == QLatin1String("Raid")) {
+		const QString from = Text(data, {QStringLiteral("from_broadcaster_user_name"),
+						 QStringLiteral("from_broadcaster_user_login")});
+		activity(QStringLiteral("raid"), from.isEmpty() ? user : from,
+			 count({QStringLiteral("viewers"), QStringLiteral("viewerCount")}, "Sb.Raiders"));
+	} else if (type == QLatin1String("RewardRedemption")) {
+		activity(QStringLiteral("redeem"), user,
+			 Text(data, {QStringLiteral("reward.title"), QStringLiteral("rewardTitle"),
+				     QStringLiteral("title")}));
+	} else if (type == QLatin1String("SuperChat") || type == QLatin1String("SuperSticker")) {
+		const QString amount = Text(data, {QStringLiteral("amount"), QStringLiteral("displayString"),
+						   QStringLiteral("amountDisplayString")});
+		activity(type == QLatin1String("SuperChat") ? QStringLiteral("superchat") : QStringLiteral("sticker"),
+			 user, amount);
+		const QString text = Text(data, {QStringLiteral("message"), QStringLiteral("text")});
+		if (!text.isEmpty() && !user.isEmpty()) {
+			ChatMessage m;
+			m.platform = p;
+			m.author = user;
+			m.text = text;
+			m.highlight = amount;
+			m.time = now;
+			hub->AddMessage(m);
+		}
+	} else if (type == QLatin1String("ViewerCountUpdate") || type == QLatin1String("StatisticsUpdated")) {
+		const double viewers = Number(data, {QStringLiteral("viewers"), QStringLiteral("viewerCount"),
+						     QStringLiteral("concurrentViewers"), QStringLiteral("count")});
+		understood = viewers >= 0;
+		if (understood)
+			setInfo([viewers](StreamInfoEntry &e) {
+				e.viewers = (int)viewers;
+				e.live = true;
+			});
+	} else if (type == QLatin1String("StreamOnline") || type == QLatin1String("BroadcastStarted")) {
+		const QString title = Text(data, {QStringLiteral("title"), QStringLiteral("broadcast.title")});
+		setInfo([title](StreamInfoEntry &e) {
+			e.live = true;
+			if (!title.isEmpty())
+				e.title = title;
+		});
+	} else if (type == QLatin1String("StreamOffline") || type == QLatin1String("BroadcastEnded")) {
+		setInfo([](StreamInfoEntry &e) {
+			e.live = false;
+			e.viewers = -1;
+		});
+	} else if (type == QLatin1String("StreamUpdate") || type == QLatin1String("ChannelUpdate") ||
+		   type == QLatin1String("BroadcastUpdated")) {
+		const QString title = Text(data, {QStringLiteral("status"), QStringLiteral("title"),
+						  QStringLiteral("streamTitle"), QStringLiteral("broadcast.title")});
+		const QString category = Text(data, {QStringLiteral("game.name"), QStringLiteral("category.name"),
+						     QStringLiteral("categoryName"), QStringLiteral("category")});
+		understood = !title.isEmpty() || !category.isEmpty();
+		setInfo([title, category](StreamInfoEntry &e) {
+			if (!title.isEmpty())
+				e.title = title;
+			if (!category.isEmpty())
+				e.categoryName = category;
+		});
+	}
+
+	/* Field names only, never what was written */
+	const QString key = source + QLatin1Char('.') + type;
+	if (!understood && !logged.contains(key)) {
+		logged.insert(key);
+		obs_log(LOG_INFO, "Streamer.bot %s: fields not understood (%s)", key.toUtf8().constData(),
+			Keys(data).toUtf8().constData());
+	}
+}
