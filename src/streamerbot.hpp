@@ -46,8 +46,30 @@ public:
 
 	QList<StreamInfoEntry> Entries() const;
 
+	/* Title and category: set by the action "DragonCast Stream-Info", which the
+	 * user imports into Streamer.bot (data/streamerbot/DragonCast-StreamInfo.txt) */
+	struct InfoChange {
+		QString title;
+		QString category;
+		QString youtubeCategory;
+		bool platforms[PlatformCount] = {};
+		/* Empty: title / category above */
+		QString ownTitle[PlatformCount];
+		QString ownCategory[PlatformCount];
+	};
+	enum ActionState { ActionUnknown, ActionMissing, ActionInstalled };
+	ActionState Action() const { return action; }
+	/* Asks Streamer.bot again whether the action is there */
+	void CheckAction();
+	/* Returns the request id that comes back with the result, or empty */
+	QString ChangeInfo(const InfoChange &change);
+
 signals:
 	void StatusChanged();
+	void ActionChanged();
+	/* results: platform key ("twitch", "kick", "youtube") -> {title, category, name, error} */
+	void InfoChangeResult(const QString &requestId, const QJsonObject &results);
+	void InfoChangeFailed(const QString &requestId, const QString &error);
 
 private:
 	StreamerBot() = default;
@@ -59,8 +81,10 @@ private:
 	void OnResponse(const QJsonObject &response);
 	void OnEvent(const QString &source, const QString &type, const QJsonObject &data);
 	void Subscribe();
-	void Request(const QString &name, QJsonObject body);
+	QString Request(const QString &name, QJsonObject body);
 	void MarkSeen(int platform);
+	void OnCustom(const QJsonObject &data);
+	void SetAction(ActionState state);
 
 	WebSocketClient *socket = nullptr;
 	QTimer retry;
@@ -75,4 +99,7 @@ private:
 	StreamInfoEntry info[PlatformCount];
 	/* Event types whose fields were not understood: logged once */
 	QSet<QString> logged;
+	ActionState action = ActionUnknown;
+	/* Info changes waiting for the action's answer, by request id */
+	QHash<QString, InfoChange> changes;
 };

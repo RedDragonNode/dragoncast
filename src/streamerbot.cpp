@@ -24,6 +24,12 @@ static QString T(const char *key)
 	return QString::fromUtf8(obs_module_text(key));
 }
 
+/* The action of data/streamerbot/DragonCast-StreamInfo.txt (see streamerbot/make-import.py) */
+static const char *InfoActionId = "6d0b8c3e-2f4a-4e71-9b5d-1c8e7a3f2d64";
+static const char *InfoActionName = "DragonCast Stream-Info";
+/* How long the action may take to answer */
+static const int InfoActionTimeoutMs = 20000;
+
 /* Streamer.bot's name of a platform */
 static QString PlatformKey(int platform)
 {
@@ -241,6 +247,10 @@ void StreamerBot::Reconnect()
 	ready = false;
 	authenticated = false;
 	pending.clear();
+	for (const QString &id : changes.keys())
+		emit InfoChangeFailed(id, T("Info.NotConnected"));
+	changes.clear();
+	SetAction(ActionUnknown);
 	for (int p = 0; p < PlatformCount; p++) {
 		seen[p] = false;
 		info[p] = StreamInfoEntry();
@@ -267,13 +277,14 @@ void StreamerBot::SetStatus(const QString &text)
 	emit StatusChanged();
 }
 
-void StreamerBot::Request(const QString &name, QJsonObject body)
+QString StreamerBot::Request(const QString &name, QJsonObject body)
 {
 	const QString id = QStringLiteral("dc%1").arg(++nextId);
 	body.insert(QStringLiteral("request"), name);
 	body.insert(QStringLiteral("id"), id);
 	pending.insert(id, name);
 	socket->Send(QJsonDocument(body).toJson(QJsonDocument::Compact));
+	return id;
 }
 
 void StreamerBot::OnText(const QByteArray &text)
@@ -348,15 +359,19 @@ void StreamerBot::Subscribe()
 			    QStringLiteral("RewardRedemption"), QStringLiteral("ViewerCountUpdate"),
 			    QStringLiteral("ChannelUpdate"), QStringLiteral("StreamOnline"),
 			    QStringLiteral("StreamOffline")}},
+		/* Answers of the DragonCast Stream-Info action (CPH.WebsocketBroadcastJson) */
+		{QStringLiteral("General"), QJsonArray{QStringLiteral("Custom")}},
 	};
 	Request(QStringLiteral("Subscribe"), QJsonObject{{QStringLiteral("events"), events}});
 	Request(QStringLiteral("GetBroadcaster"), QJsonObject());
+	CheckAction();
 	ChatHub::Instance()->NotifyInfo();
 }
 
 void StreamerBot::OnResponse(const QJsonObject &response)
 {
-	const QString request = pending.take(response.value(QStringLiteral("id")).toString());
+	const QString id = response.value(QStringLiteral("id")).toString();
+	const QString request = pending.take(id);
 	const bool ok = response.value(QStringLiteral("status")).toString() != QLatin1String("error");
 	if (request == QLatin1String("Authenticate")) {
 		if (!ok) {
@@ -389,6 +404,20 @@ void StreamerBot::OnResponse(const QJsonObject &response)
 			MarkSeen(p);
 		}
 		ChatHub::Instance()->NotifyInfo();
+	} else if (request == QLatin1String("GetActions")) {
+		bool found = false;
+		for (const QJsonValue &v : response.value(QStringLiteral("actions")).toArray()) {
+			const QJsonObject a = v.toObject();
+			if (a.value(QStringLiteral("id")).toString() == QLatin1String(InfoActionId) ||
+			    a.value(QStringLiteral("name")).toString() == QLatin1String(InfoActionName))
+				found = true;
+		}
+		SetAction(ok && found ? ActionInstalled : ActionMissing);
+	} else if (request == QLatin1String("DoAction") && changes.contains(id) && !ok) {
+		changes.remove(id);
+		const QString error = response.value(QStringLiteral("error")).toString();
+		emit InfoChangeFailed(id, error.isEmpty() ? T("Info.NoAnswer") : error);
+		CheckAction();
 	} else if (request == QLatin1String("SendMessage") && !ok) {
 		const QString error = response.value(QStringLiteral("error")).toString();
 		for (int p = 0; p < PlatformCount; p++)
@@ -427,6 +456,10 @@ QList<StreamInfoEntry> StreamerBot::Entries() const
 
 void StreamerBot::OnEvent(const QString &source, const QString &type, const QJsonObject &data)
 {
+	if (source == QLatin1String("General") && type == QLatin1String("Custom")) {
+		OnCustom(data);
+		return;
+	}
 	const int p = PlatformOf(source);
 	if (p < 0)
 		return;
@@ -584,4 +617,104 @@ void StreamerBot::OnEvent(const QString &source, const QString &type, const QJso
 		obs_log(LOG_INFO, "Streamer.bot %s: fields not understood (%s)", key.toUtf8().constData(),
 			Keys(data).toUtf8().constData());
 	}
+}
+
+/* ---- Title and category through the DragonCast Stream-Info action ---- */
+
+void StreamerBot::SetAction(ActionState state)
+{
+	if (action == state)
+		return;
+	action = state;
+	emit ActionChanged();
+}
+
+void StreamerBot::CheckAction()
+{
+	if (ready)
+		Request(QStringLiteral("GetActions"), QJsonObject());
+}
+
+QString StreamerBot::ChangeInfo(const InfoChange &change)
+{
+	if (!ready || action != ActionInstalled)
+		return QString();
+	QJsonObject args{{QStringLiteral("dcTitle"), change.title.trimmed()},
+			 {QStringLiteral("dcCategory"), change.category.trimmed()},
+			 {QStringLiteral("dcYouTubeCategory"), change.youtubeCategory.trimmed()}};
+	static const char *names[PlatformCount] = {"Twitch", "YouTube", "Kick"};
+	for (int p = 0; p < PlatformCount; p++) {
+		const QString name = QString::fromLatin1(names[p]);
+		args.insert(QStringLiteral("dc") + name,
+			    change.platforms[p] && Covers(p) ? QStringLiteral("true") : QStringLiteral("false"));
+		args.insert(QStringLiteral("dcTitle") + name, change.ownTitle[p].trimmed());
+		if (p != PlatformYouTube)
+			args.insert(QStringLiteral("dcCategory") + name, change.ownCategory[p].trimmed());
+	}
+	/* The request id travels along, so the broadcast answer finds its way back */
+	const QString id = QStringLiteral("dc%1").arg(nextId + 1);
+	args.insert(QStringLiteral("dcRequestId"), id);
+	changes.insert(id, change);
+	Request(QStringLiteral("DoAction"),
+		QJsonObject{{QStringLiteral("action"),
+			     QJsonObject{{QStringLiteral("id"), QLatin1String(InfoActionId)},
+					 {QStringLiteral("name"), QLatin1String(InfoActionName)}}},
+			    {QStringLiteral("args"), args}});
+	QTimer::singleShot(InfoActionTimeoutMs, this, [this, id]() {
+		if (changes.remove(id))
+			emit InfoChangeFailed(id, T("Info.NoAnswer"));
+	});
+	return id;
+}
+
+void StreamerBot::OnCustom(const QJsonObject &data)
+{
+	/* Other actions broadcast too: only our answers count */
+	QJsonObject o = data;
+	if (o.value(QStringLiteral("dragoncast")).toString() != QLatin1String("streaminfo-result") &&
+	    o.value(QStringLiteral("data")).isObject())
+		o = o.value(QStringLiteral("data")).toObject();
+	if (o.value(QStringLiteral("dragoncast")).toString() != QLatin1String("streaminfo-result"))
+		return;
+	const QString id = o.value(QStringLiteral("requestId")).toString();
+	if (!changes.contains(id))
+		return;
+	const InfoChange change = changes.take(id);
+	const QJsonObject results = o.value(QStringLiteral("results")).toObject();
+
+	/* Show what was set right away; the platforms' own update events follow */
+	for (int p = 0; p < PlatformCount; p++) {
+		const QJsonObject r = results.value(PlatformKey(p)).toObject();
+		if (r.isEmpty())
+			continue;
+		if (r.value(QStringLiteral("title")).toString() == QLatin1String("ok"))
+			info[p].title = change.ownTitle[p].trimmed().isEmpty() ? change.title.trimmed()
+									       : change.ownTitle[p].trimmed();
+		if (r.value(QStringLiteral("category")).toString() == QLatin1String("ok")) {
+			const QString name = r.value(QStringLiteral("name")).toString();
+			if (!name.isEmpty())
+				info[p].categoryName = name;
+			else if (p == PlatformYouTube)
+				info[p].categoryName = change.youtubeCategory.trimmed();
+			else
+				info[p].categoryName = change.ownCategory[p].trimmed().isEmpty()
+							       ? change.category.trimmed()
+							       : change.ownCategory[p].trimmed();
+		}
+	}
+	/* Statuses only, never the title itself */
+	QStringList summary;
+	for (auto it = results.begin(); it != results.end(); ++it) {
+		const QJsonObject r = it.value().toObject();
+		summary << QStringLiteral("%1 title=%2 category=%3%4")
+				   .arg(it.key(), r.value(QStringLiteral("title")).toString(),
+					r.value(QStringLiteral("category")).toString(),
+					r.value(QStringLiteral("error")).toString().isEmpty()
+						? QString()
+						: QStringLiteral(" (error)"));
+	}
+	obs_log(LOG_INFO, "Streamer.bot stream info changed: %s",
+		summary.join(QStringLiteral("; ")).toUtf8().constData());
+	ChatHub::Instance()->NotifyInfo();
+	emit InfoChangeResult(id, results);
 }

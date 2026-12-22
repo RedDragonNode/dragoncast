@@ -18,7 +18,12 @@ the Free Software Foundation; either version 2 of the License, or
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
 
+#include <QCheckBox>
+#include <QClipboard>
 #include <QCloseEvent>
+#include <QToolButton>
+#include <QFrame>
+#include <QGridLayout>
 #include <QComboBox>
 #include <QGuiApplication>
 #include <QMainWindow>
@@ -54,6 +59,8 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QTextBlockFormat>
 #include <QTextCursor>
 #include <QToolButton>
+#include <QFrame>
+#include <QGridLayout>
 #include <QWidgetAction>
 #include <QApplication>
 #include <QImage>
@@ -245,6 +252,370 @@ private:
 	QLabel *details;
 };
 
+/* Changes title and category on every platform at once, through the action
+ * "DragonCast Stream-Info" in Streamer.bot (see streamerbot/StreamInfoAction.cs) */
+class StreamInfoEditor : public QFrame {
+public:
+	explicit StreamInfoEditor(QWidget *parent) : QFrame(parent)
+	{
+		setFrameShape(QFrame::NoFrame);
+		auto *outer = new QVBoxLayout(this);
+		outer->setContentsMargins(0, 6, 0, 0);
+		outer->setSpacing(4);
+
+		toggle = new QToolButton(this);
+		toggle->setText(T("Info.Edit"));
+		toggle->setCheckable(true);
+		toggle->setChecked(true);
+		toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		toggle->setArrowType(Qt::DownArrow);
+		toggle->setAutoRaise(true);
+		toggle->setStyleSheet(QStringLiteral("QToolButton { font-weight: bold; border: none; }"));
+		outer->addWidget(toggle);
+
+		body = new QWidget(this);
+		auto *layout = new QVBoxLayout(body);
+		layout->setContentsMargins(0, 0, 0, 0);
+		layout->setSpacing(6);
+		outer->addWidget(body);
+
+		/* The action is not in Streamer.bot yet */
+		missing = new QWidget(body);
+		auto *missingLayout = new QVBoxLayout(missing);
+		missingLayout->setContentsMargins(0, 0, 0, 0);
+		auto *missingText = new QLabel(T("Info.ActionMissing"), missing);
+		missingText->setWordWrap(true);
+		missingLayout->addWidget(missingText);
+		auto *missingButtons = new QHBoxLayout();
+		auto *copy = new QPushButton(T("Info.CopyImport"), missing);
+		auto *check = new QPushButton(T("Info.CheckAgain"), missing);
+		missingButtons->addWidget(copy);
+		missingButtons->addWidget(check);
+		missingButtons->addStretch(1);
+		missingLayout->addLayout(missingButtons);
+		copied = new QLabel(missing);
+		copied->setWordWrap(true);
+		copied->setStyleSheet(QStringLiteral("color: #7ccf7c;"));
+		copied->hide();
+		missingLayout->addWidget(copied);
+		layout->addWidget(missing);
+
+		form = new QWidget(body);
+		auto *formLayout = new QFormLayout(form);
+		formLayout->setContentsMargins(0, 0, 0, 0);
+		auto *titleRow = new QHBoxLayout();
+		title = new QLineEdit(form);
+		title->setClearButtonEnabled(true);
+		counter = new QLabel(form);
+		counter->setMinimumWidth(counter->fontMetrics().horizontalAdvance(QStringLiteral("000 / 000")));
+		counter->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		titleRow->addWidget(title, 1);
+		titleRow->addWidget(counter);
+		formLayout->addRow(T("Info.Title"), titleRow);
+		category = new QLineEdit(form);
+		category->setClearButtonEnabled(true);
+		category->setPlaceholderText(T("Info.CategoryHint"));
+		formLayout->addRow(T("Info.Category"), category);
+		youtubeCategory = new QComboBox(form);
+		youtubeCategory->addItem(T("Info.Unchanged"), QString());
+		/* Names as YouTube's API knows them (Streamer.bot sets the category by name) */
+		for (const char *name :
+		     {"Gaming", "Entertainment", "People & Blogs", "Music", "Education", "Science & Technology",
+		      "Howto & Style", "Comedy", "Sports", "Film & Animation", "Autos & Vehicles", "Pets & Animals",
+		      "Travel & Events", "News & Politics", "Nonprofits & Activism"})
+			youtubeCategory->addItem(QString::fromUtf8(name), QString::fromUtf8(name));
+		youtubeLabel = new QLabel(T("Info.YouTubeCategory"), form);
+		formLayout->addRow(youtubeLabel, youtubeCategory);
+		layout->addWidget(form);
+
+		/* One row per platform: tick and an optional title of its own */
+		platformBox = new QWidget(body);
+		auto *grid = new QGridLayout(platformBox);
+		grid->setContentsMargins(0, 0, 0, 0);
+		grid->setHorizontalSpacing(8);
+		static const int order[PlatformCount] = {PlatformTwitch, PlatformKick, PlatformYouTube};
+		for (int i = 0; i < PlatformCount; i++) {
+			const int p = order[i];
+			ticks[p] = new QCheckBox(AccountManager::Name(p), platformBox);
+			ticks[p]->setChecked(true);
+			ticks[p]->setStyleSheet(QStringLiteral("QCheckBox { color: %1; font-weight: bold; }")
+							.arg(AccountManager::Color(p).lighter(130).name()));
+			ownTitles[p] = new QLineEdit(platformBox);
+			ownTitles[p]->setClearButtonEnabled(true);
+			ownTitles[p]->setPlaceholderText(T("Info.OwnTitle"));
+			if (Limit(p) > 0)
+				ownTitles[p]->setMaxLength(Limit(p));
+			grid->addWidget(ticks[p], i, 0);
+			grid->addWidget(ownTitles[p], i, 1);
+			connect(ticks[p], &QCheckBox::toggled, this, [this]() { UpdateState(); });
+			connect(ownTitles[p], &QLineEdit::textChanged, this, [this]() { UpdateState(); });
+		}
+		ticks[PlatformYouTube]->setToolTip(T("Info.YouTubeNote"));
+		ownTitles[PlatformYouTube]->setToolTip(T("Info.YouTubeNote"));
+		grid->setColumnStretch(1, 1);
+		layout->addWidget(platformBox);
+		noPlatform = new QLabel(T("Info.NoPlatform"), body);
+		noPlatform->setWordWrap(true);
+		layout->addWidget(noPlatform);
+
+		auto *buttons = new QHBoxLayout();
+		takeCurrent = new QPushButton(T("Info.TakeCurrent"), body);
+		apply = new QPushButton(T("Info.Apply"), body);
+		apply->setDefault(true);
+		buttons->addWidget(takeCurrent);
+		buttons->addStretch(1);
+		buttons->addWidget(apply);
+		layout->addLayout(buttons);
+
+		result = new QLabel(body);
+		result->setWordWrap(true);
+		result->setTextFormat(Qt::RichText);
+		result->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		layout->addWidget(result);
+
+		connect(toggle, &QToolButton::toggled, this, [this](bool on) {
+			body->setVisible(on);
+			toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+		});
+		connect(title, &QLineEdit::textChanged, this, [this]() { UpdateState(); });
+		connect(title, &QLineEdit::returnPressed, this, [this]() { Apply(); });
+		connect(category, &QLineEdit::textChanged, this, [this]() { UpdateState(); });
+		connect(youtubeCategory, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
+		connect(copy, &QPushButton::clicked, this, [this]() { CopyImport(); });
+		connect(check, &QPushButton::clicked, this, []() { StreamerBot::Instance()->CheckAction(); });
+		connect(takeCurrent, &QPushButton::clicked, this, [this]() { TakeCurrent(); });
+		connect(apply, &QPushButton::clicked, this, [this]() { Apply(); });
+
+		StreamerBot *bot = StreamerBot::Instance();
+		connect(bot, &StreamerBot::ActionChanged, this, [this]() { UpdateState(); });
+		connect(bot, &StreamerBot::StatusChanged, this, [this]() { UpdateState(); });
+		connect(ChatHub::Instance(), &ChatHub::InfoChanged, this, [this]() { UpdateState(); });
+		connect(bot, &StreamerBot::InfoChangeResult, this,
+			[this](const QString &id, const QJsonObject &results) {
+				if (id != requestId)
+					return;
+				requestId.clear();
+				ShowResults(results);
+				UpdateState();
+			});
+		connect(bot, &StreamerBot::InfoChangeFailed, this, [this](const QString &id, const QString &error) {
+			if (id != requestId)
+				return;
+			requestId.clear();
+			result->setText(QStringLiteral("<span style=\"color:#ff6060\">%1</span>").arg(Esc(error)));
+			UpdateState();
+		});
+		UpdateState();
+	}
+
+private:
+	/* Longest title a platform takes (0: no limit known) */
+	static int Limit(int platform)
+	{
+		switch (platform) {
+		case PlatformYouTube:
+			return 100;
+		case PlatformTwitch:
+			return 140;
+		default:
+			return 0;
+		}
+	}
+
+	bool Covered(int p) const { return StreamerBot::Instance()->Covers(p); }
+
+	bool Ticked(int p) const { return Covered(p) && ticks[p]->isChecked(); }
+
+	QString TitleFor(int p) const
+	{
+		const QString own = ownTitles[p]->text().trimmed();
+		return own.isEmpty() ? title->text().trimmed() : own;
+	}
+
+	void UpdateState()
+	{
+		StreamerBot *bot = StreamerBot::Instance();
+		const bool installed = bot->Action() == StreamerBot::ActionInstalled;
+		missing->setVisible(bot->Ready() && bot->Action() == StreamerBot::ActionMissing);
+		if (installed)
+			copied->hide();
+
+		bool anyCovered = false, anyTicked = false;
+		for (int p = 0; p < PlatformCount; p++) {
+			ticks[p]->setVisible(Covered(p));
+			ownTitles[p]->setVisible(Covered(p));
+			ownTitles[p]->setEnabled(Ticked(p));
+			anyCovered = anyCovered || Covered(p);
+			anyTicked = anyTicked || Ticked(p);
+		}
+		platformBox->setVisible(anyCovered);
+		noPlatform->setVisible(bot->Ready() && !anyCovered);
+		youtubeLabel->setVisible(Covered(PlatformYouTube));
+		youtubeCategory->setVisible(Covered(PlatformYouTube));
+		youtubeCategory->setEnabled(Ticked(PlatformYouTube));
+
+		/* Counter: the tightest limit among the platforms that use this title */
+		const int length = (int)title->text().trimmed().size();
+		int limit = 0;
+		for (int p = 0; p < PlatformCount; p++)
+			if (Ticked(p) && ownTitles[p]->text().trimmed().isEmpty() && Limit(p) > 0)
+				limit = limit == 0 ? Limit(p) : std::min(limit, Limit(p));
+		const bool tooLong = limit > 0 && length > limit;
+		counter->setText(limit > 0 ? QStringLiteral("%1 / %2").arg(length).arg(limit)
+					   : QString::number(length));
+		counter->setStyleSheet(tooLong ? QStringLiteral("color: #ff6060; font-weight: bold;") : QString());
+
+		bool somethingToDo = false;
+		for (int p = 0; p < PlatformCount; p++) {
+			if (!Ticked(p))
+				continue;
+			if (!TitleFor(p).isEmpty())
+				somethingToDo = true;
+			if (p == PlatformYouTube ? !youtubeCategory->currentData().toString().isEmpty()
+						 : !category->text().trimmed().isEmpty())
+				somethingToDo = true;
+		}
+
+		const bool busy = !requestId.isEmpty();
+		const bool usable = bot->Ready() && installed;
+		form->setEnabled(usable && !busy);
+		platformBox->setEnabled(usable && !busy);
+		takeCurrent->setEnabled(usable && !busy && !ChatHub::Instance()->Info().isEmpty());
+		apply->setEnabled(usable && !busy && anyTicked && somethingToDo && !tooLong);
+		apply->setText(busy ? T("Info.Sending") : T("Info.Apply"));
+		if (!bot->Ready())
+			apply->setToolTip(T("Info.NotConnected"));
+		else if (!installed)
+			apply->setToolTip(T("Info.ActionMissingShort"));
+		else
+			apply->setToolTip(QString());
+	}
+
+	void CopyImport()
+	{
+		char *path = obs_module_file("streamerbot/DragonCast-StreamInfo.txt");
+		QFile file(path ? QString::fromUtf8(path) : QString());
+		bfree(path);
+		if (!file.open(QIODevice::ReadOnly)) {
+			copied->setText(T("Info.ImportMissing"));
+			copied->show();
+			return;
+		}
+		QGuiApplication::clipboard()->setText(QString::fromLatin1(file.readAll()).trimmed());
+		copied->setText(T("Info.Copied"));
+		copied->show();
+	}
+
+	/* Fills the fields with what the platforms show now */
+	void TakeCurrent()
+	{
+		const QList<StreamInfoEntry> entries = ChatHub::Instance()->Info();
+		QString mainTitle, mainCategory;
+		for (int p : {PlatformTwitch, PlatformKick, PlatformYouTube})
+			for (const StreamInfoEntry &e : entries)
+				if (e.platform == p) {
+					if (mainTitle.isEmpty())
+						mainTitle = e.title;
+					if (mainCategory.isEmpty() && p != PlatformYouTube)
+						mainCategory = e.categoryName;
+				}
+		title->setText(mainTitle);
+		category->setText(mainCategory);
+		for (int p = 0; p < PlatformCount; p++)
+			ownTitles[p]->clear();
+		for (const StreamInfoEntry &e : entries) {
+			if (!e.title.isEmpty() && e.title != mainTitle)
+				ownTitles[e.platform]->setText(e.title);
+			if (e.platform == PlatformYouTube) {
+				const int index = youtubeCategory->findData(e.categoryName);
+				youtubeCategory->setCurrentIndex(index > 0 ? index : 0);
+			}
+		}
+		result->clear();
+	}
+
+	void Apply()
+	{
+		if (!apply->isEnabled())
+			return;
+		StreamerBot::InfoChange change;
+		change.title = title->text();
+		change.category = category->text();
+		change.youtubeCategory = youtubeCategory->currentData().toString();
+		for (int p = 0; p < PlatformCount; p++) {
+			change.platforms[p] = Ticked(p);
+			change.ownTitle[p] = ownTitles[p]->text();
+		}
+		requestId = StreamerBot::Instance()->ChangeInfo(change);
+		result->setText(requestId.isEmpty() ? QStringLiteral("<span style=\"color:#ff6060\">%1</span>")
+							      .arg(Esc(T("Info.NotConnected")))
+						    : QString());
+		UpdateState();
+	}
+
+	static QString Status(const QString &status)
+	{
+		if (status == QLatin1String("ok"))
+			return QStringLiteral("<span style=\"color:#7ccf7c\">✓</span>");
+		const char *key = status == QLatin1String("notfound")      ? "Info.StatusNotFound"
+				  : status == QLatin1String("nobroadcast") ? "Info.StatusNoBroadcast"
+									   : "Info.StatusFailed";
+		return QStringLiteral("<span style=\"color:#ff6060\">%1</span>").arg(Esc(T(key)));
+	}
+
+	void ShowResults(const QJsonObject &results)
+	{
+		static const int order[PlatformCount] = {PlatformTwitch, PlatformKick, PlatformYouTube};
+		static const char *keys[PlatformCount] = {"twitch", "youtube", "kick"};
+		QStringList lines;
+		for (int p : order) {
+			const QJsonObject r = results.value(QString::fromLatin1(keys[p])).toObject();
+			if (r.isEmpty())
+				continue;
+			QStringList parts;
+			const QString titleStatus = r.value(QStringLiteral("title")).toString();
+			const QString categoryStatus = r.value(QStringLiteral("category")).toString();
+			if (titleStatus != QLatin1String("skipped"))
+				parts << T("Info.ResultTitle").arg(Status(titleStatus));
+			if (categoryStatus != QLatin1String("skipped")) {
+				QString c = T("Info.ResultCategory").arg(Status(categoryStatus));
+				const QString name = r.value(QStringLiteral("name")).toString();
+				if (categoryStatus == QLatin1String("ok") && !name.isEmpty())
+					c += QStringLiteral(" (%1)").arg(Esc(name));
+				parts << c;
+			}
+			QString line = QStringLiteral("<b style=\"color:%1\">%2</b>: %3")
+					       .arg(AccountManager::Color(p).lighter(130).name(),
+						    Esc(AccountManager::Name(p)), parts.join(QStringLiteral(" · ")));
+			const QString error = r.value(QStringLiteral("error")).toString();
+			if (!error.isEmpty())
+				line += QStringLiteral(" <span style=\"color:#aaa\">(%1)</span>").arg(Esc(error));
+			lines << line;
+		}
+		result->setText(lines.isEmpty() ? Esc(T("Info.NoPlatform")) : lines.join(QStringLiteral("<br>")));
+	}
+
+	QToolButton *toggle;
+	QWidget *body;
+	QWidget *missing;
+	QLabel *copied;
+	QWidget *form;
+	QLineEdit *title;
+	QLabel *counter;
+	QLineEdit *category;
+	QLabel *youtubeLabel;
+	QComboBox *youtubeCategory;
+	QWidget *platformBox;
+	QCheckBox *ticks[PlatformCount];
+	QLineEdit *ownTitles[PlatformCount];
+	QLabel *noPlatform;
+	QPushButton *takeCurrent;
+	QPushButton *apply;
+	QLabel *result;
+	/* The change waiting for Streamer.bot's answer */
+	QString requestId;
+};
+
 StreamInfoDock::StreamInfoDock(std::function<void()> openSettings, QWidget *parent) : QWidget(parent)
 {
 	auto *layout = new QVBoxLayout(this);
@@ -260,9 +631,14 @@ StreamInfoDock::StreamInfoDock(std::function<void()> openSettings, QWidget *pare
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
 	auto *inner = new QWidget(scroll);
-	rows = new QVBoxLayout(inner);
+	auto *innerLayout = new QVBoxLayout(inner);
+	innerLayout->setContentsMargins(0, 0, 0, 0);
+	rows = new QVBoxLayout();
 	rows->setContentsMargins(0, 0, 0, 0);
-	rows->addStretch(1);
+	innerLayout->addLayout(rows);
+	/* In the scroll area too, so a small dock still reaches the results */
+	innerLayout->addWidget(new StreamInfoEditor(inner));
+	innerLayout->addStretch(1);
 	scroll->setWidget(inner);
 	contentLayout->addWidget(scroll, 1);
 	layout->addWidget(content, 1);

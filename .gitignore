@@ -9,6 +9,7 @@
 !/media
 !/installer
 !/src
+!/streamerbot
 !.clang-format
 !.gersemirc
 !.gitignore
