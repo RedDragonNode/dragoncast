@@ -1,8 +1,8 @@
-﻿; DragonCast installer for Windows (Inno Setup 6)
+; DragonCast installer for Windows (Inno Setup 6)
 ; Copyright (C) 2026 RedDragonNode - GPL v2 or later
 ;
 ; Build (from the repository root, after building RelWithDebInfo):
-;   ISCC.exe /DVersion=1.0.0 installer\dragoncast.iss
+;   ISCC.exe /DVersion=1.1.0 installer\dragoncast.iss
 ; Optional: /DBuildDir=<folder with dragoncast.dll> /DOutputDir=<folder>
 ;
 ; Installs into C:\ProgramData\obs-studio\plugins\dragoncast (OBS 30+ layout:
