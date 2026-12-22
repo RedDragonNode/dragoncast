@@ -1,0 +1,32 @@
+name: Feature request / Wunsch
+description: An idea for DragonCast. / Eine Idee für DragonCast.
+title: "[Idea] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ideas are welcome! You can write in English or German.
+        Ideen sind willkommen! Du kannst auf Englisch oder Deutsch schreiben.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do? / Was möchtest du machen?
+      description: Describe the situation in your stream setup. / Beschreib die Situation in deinem Stream-Setup.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could DragonCast help? / Wie könnte DragonCast helfen?
+      description: What should it look like or do? / Wie soll es aussehen oder was soll es tun?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: How do you do it today? / Wie machst du es bisher?
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, sketches or anything else / Screenshots, Skizzen oder sonstiges

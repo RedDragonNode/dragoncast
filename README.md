@@ -2,13 +2,39 @@
 
 # DragonCast
 
-A multistreaming plugin for OBS Studio 33 on Windows: stream to several platforms (RTMP, RTMPS, SRT) at the same time and make extra recordings, with optional extra canvases (for example vertical video).
+**Stream to Twitch, YouTube, Kick and any RTMP/SRT server at the same time — straight from OBS Studio 33, without a restream service.** Extra recordings, extra canvases for vertical video, and the chat of every platform in one dock via Streamer.bot.
+
+[![Latest release](https://img.shields.io/github/v/release/RedDragonNode/dragoncast?label=download&color=D92E45)](https://github.com/RedDragonNode/dragoncast/releases/latest)
+![OBS Studio 33](https://img.shields.io/badge/OBS%20Studio-33-302E31)
+![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)
+[![License: GPL v2+](https://img.shields.io/badge/license-GPL%20v2%2B-blue)](LICENSE)
 
 > DragonCast is an unofficial third-party plugin by RedDragonNode. It is not made, endorsed or supported by the OBS Project.
 
 *Deutsch weiter unten.*
 
-## Features
+**[⬇ Download the installer](https://github.com/RedDragonNode/dragoncast/releases/latest)** · [Install](#installation-obs-33-windows) · [Report a bug](https://github.com/RedDragonNode/dragoncast/issues/new/choose) · [Request a feature](https://github.com/RedDragonNode/dragoncast/issues/new/choose)
+
+## Highlights
+
+- **Multistream from your own PC** — as many targets as you like, each with its own start/stop, status and bitrate, plus *Start all* / *Stop all*.
+- **No extra encoder load if you want** — share the encoder of the main OBS stream, or give a target its own encoder (x264, NVENC, QSV, AMF).
+- **Vertical video next to landscape** — extra canvases (e.g. 1080×1920) with their own preview, scenes and sources, streamed or recorded at the same time.
+- **Extra recordings** — record a canvas or a different quality alongside the normal OBS recording.
+- **One chat for all platforms** — Twitch, YouTube and Kick chat, events and viewer counts through [Streamer.bot](https://streamer.bot), with badges, emotes and a chat overlay source.
+- **Works with your OBS sign-in** — the stream you connected in OBS (including Twitch Enhanced Broadcasting) shows up and can be started from the dock.
+- **German and English**, following the OBS language.
+
+## Screenshots
+
+![OBS with the DragonCast dock on the right](media/screenshots/main-window.png)
+*The DragonCast dock (right) with every stream target, its status and its canvas.*
+
+| Stream targets per OBS profile | An extra canvas with its own dock |
+| --- | --- |
+| ![DragonCast Settings, Stream page](media/screenshots/settings-stream.png) | ![Canvas dock with preview, scenes and sources](media/screenshots/canvas-dock.png) |
+
+## All features
 
 - **DragonCast** dock with two sections, **Stream** and **Recording**: each entry with its status (stopped, connecting, live or recording with current bitrate, reconnecting, error) and a start/stop button, plus **Start all** / **Stop all**
 - **Start all** can start the streams one after another with an adjustable interval (Settings → Stream; default: one after another, 2 s apart), which spreads the load of encoders and connections; recordings always start at once.
@@ -27,6 +53,7 @@ A multistreaming plugin for OBS Studio 33 on Windows: stream to several platform
   - **DragonCast Multi-Chat** dock: the chat of every platform with a line to write back – or, with a SleepyChat link, that page
   - **DragonCast Activity** dock: follows, subs, gift subs, bits, Kicks, raids, channel points, Super Chats, Super Stickers and memberships – or, with an activity link, the page of a SleepyChat feed with only events
   - **DragonCast Stream Info** dock: live state, viewers, title and category of each platform as Streamer.bot reports them
+    - **Change title and category** on Twitch, Kick and YouTube at once (own title per platform, YouTube category, result per platform). This needs the Streamer.bot action "DragonCast Stream-Info": the dock's "Copy import text" button copies it, then use **Import** in Streamer.bot. YouTube only accepts changes for a live or scheduled broadcast.
 - **SleepyChat** page in the DragonCast settings: links of SleepyChat feeds – combined chat (**DragonCast Multi-Chat** dock), events only (**DragonCast Activity** dock) and any number of own feeds with a name of your choice. Per feed: "As dock" (listed under OBS' Docks as "DragonCast <name>") and "As source" (selectable in the **DragonCast Chat** source, which shows a feed in the stream without writing the link into the scene collection). A button opens SleepyChat itself in a window inside OBS that is not listed under Docks. The links belong to the profile and are stored encrypted.
 - **Kick as a stream service**: choose "Kick" in the stream dialog instead of a custom server and paste only your stream key; the server is set.
 - The OBS theme **RedDragon** (styles Drachenrot, Glut, Nacht and a custom style) comes with DragonDock; its colours are set under Tools → DragonDock Settings → Design.
@@ -46,6 +73,11 @@ Download the newest release from [Releases](https://github.com/RedDragonNode/dra
 
 Install [DragonDock](https://github.com/RedDragonNode/dragondock) as well (its own folder `plugins\dragondock\`): it provides the scenes dock, favourites, layouts, dock snapping and the RedDragon theme.
 
+## Companion plugins
+
+- **[DragonDock](https://github.com/RedDragonNode/dragondock)** — scenes dock with folders and colours, favourites, layout bar, dock snapping, the full-screen dock layout editor and the RedDragon theme. DragonCast hands its docks and canvases to it. Recommended.
+- **[DragonNest](https://github.com/RedDragonNode/DragonNest)** — shows all Dragon plugins in one place, with their versions, READMEs and update notices.
+
 ## Usage
 
 1. Open **Tools → DragonCast Settings** → **Stream** → **Add stream**.
@@ -57,9 +89,9 @@ Install [DragonDock](https://github.com/RedDragonNode/dragondock) as well (its o
 
 Streams and recordings are saved per profile to `obs-studio\basic\profiles\<profile>\dragoncast.json`. Stream keys are stored there in plain text, the same way OBS stores its own stream key. OBS copies the file along when you duplicate or rename a profile; **Profile → Export** does not include it.
 
-## Reporting bugs
+## Reporting bugs and ideas
 
-Please open an issue on GitHub: <https://github.com/RedDragonNode/dragoncast/issues>. Attach your OBS log (**Help → Log Files → Upload Current Log File**) and describe what you did.
+Open an issue on GitHub: <https://github.com/RedDragonNode/dragoncast/issues/new/choose>. There is a form for bug reports and one for feature requests. For a bug, please attach your OBS log (**Help → Log Files → Upload Current Log File**) and describe what you did.
 
 ## Building
 
@@ -90,9 +122,23 @@ This plugin was developed with the help of Claude Code (Anthropic), an AI coding
 
 ## Deutsch
 
-DragonCast ist ein Multistream-Plugin für OBS Studio 33 unter Windows: gleichzeitig auf mehrere Plattformen streamen (RTMP, RTMPS, SRT) und zusätzliche Aufnahmen machen, auf Wunsch mit eigenen Canvases (z. B. Hochkant).
+**Gleichzeitig auf Twitch, YouTube, Kick und jeden RTMP/SRT-Server streamen – direkt aus OBS Studio 33, ohne Restream-Dienst.** Dazu zusätzliche Aufnahmen, eigene Canvases für Hochkant-Video und der Chat aller Plattformen in einem Dock über Streamer.bot.
 
 > DragonCast ist ein inoffizielles Drittanbieter-Plugin von RedDragonNode. Es stammt nicht vom OBS Project und wird von dort weder unterstützt noch empfohlen.
+
+**[⬇ Installer herunterladen](https://github.com/RedDragonNode/dragoncast/releases/latest)** · [Fehler melden](https://github.com/RedDragonNode/dragoncast/issues/new/choose) · [Wunsch einreichen](https://github.com/RedDragonNode/dragoncast/issues/new/choose)
+
+**Das Wichtigste**
+
+- **Multistream vom eigenen PC** – beliebig viele Ziele, jedes mit Start/Stopp, Status und Bitrate, dazu *Alle starten* / *Alle stoppen*.
+- **Auf Wunsch ohne zusätzliche Encoder-Last** – den Encoder des OBS-Streams mitnutzen oder einem Ziel einen eigenen Encoder geben (x264, NVENC, QSV, AMF).
+- **Hochkant neben Querformat** – eigene Canvases (z. B. 1080×1920) mit eigener Vorschau, Szenen und Quellen, gleichzeitig gestreamt oder aufgenommen.
+- **Zusätzliche Aufnahmen** – einen Canvas oder eine andere Qualität neben der normalen OBS-Aufnahme aufnehmen.
+- **Ein Chat für alle Plattformen** – Chat, Ereignisse und Zuschauerzahlen von Twitch, YouTube und Kick über [Streamer.bot](https://streamer.bot), mit Abzeichen, Emotes und einer Chat-Overlay-Quelle.
+- **Mit deiner OBS-Anmeldung** – der in OBS verbundene Stream (auch Twitch Enhanced Broadcasting) erscheint im Dock und lässt sich dort starten.
+- **Begleit-Plugins:** [DragonDock](https://github.com/RedDragonNode/dragondock) (Szenen-Dock, Favoriten, Layouts, Design) und [DragonNest](https://github.com/RedDragonNode/DragonNest) (alle Dragon-Plugins und Updates an einem Ort).
+
+**Alle Funktionen**
 
 - Dock **DragonCast** mit den Bereichen **Stream** und **Aufnahme**, Status und Starten/Stoppen, dazu **Alle starten** / **Alle stoppen**
 - **Alle starten** kann die Streams zeitversetzt starten, mit einstellbarem Abstand (Einstellungen → Stream; Vorgabe: zeitversetzt, 2 s Abstand); das verteilt die Last von Encodern und Verbindungen. Aufnahmen starten immer sofort.
@@ -104,13 +150,13 @@ DragonCast ist ein Multistream-Plugin für OBS Studio 33 unter Windows: gleichze
 - Encoder: Encoder des OBS-Streams mitnutzen oder eigener Encoder mit allen Einstellungen
 - Eigene Canvases (Hochkant, Quadrat, eigene Größe) mit eigenem Dock für Vorschau, Szenen und Quellen
 - **Szenen, Favoriten, Layouts und Einrasten der Docks** kommen vom Begleit-Plugin [**DragonDock**](https://github.com/RedDragonNode/dragondock) (Werkzeuge → DragonDock-Einstellungen): sein Szenen-Dock mit Ordnern und Farben, das Favoriten-Dock, die Layout-Leiste mit Live/Bauen und Canvas-Layouts, das Einrasten und der Vollbild-Dock-Editor. DragonCast meldet ihm seine Docks und Canvases; ohne DragonDock fehlen diese Teile einfach.
-- **Streamer.bot** (DragonCast-Einstellungen → Streamer.bot): Chat, Ereignisse und Zuschauerzahlen von **Twitch**, **YouTube** und **Kick** kommen von einem laufenden [Streamer.bot](https://streamer.bot) über dessen WebSocket-Server, mit den dort angemeldeten Konten – DragonCast braucht keine eigene Anmeldung und keine Entwickler-Apps (TikTok wird nicht unterstützt). Zum Senden in den Chat in Streamer.bot „Authentication“ aktivieren und dasselbe Passwort eintragen. Die Verbindung gehört zum **OBS-Profil**; für einen zweiten Kanal ein zweites Streamer.bot mit anderem Port. Dazu die Docks **DragonCast Multi-Chat** (Chat aller Plattformen mit Eingabezeile), **DragonCast Aktivität** (Follows, Abos, Bits, Kicks, Raids, Kanalpunkte, Super Chats, Mitgliedschaften) und **DragonCast Stream-Info** (Live-Status, Zuschauer, Titel, Kategorie). Im Reiter **SleepyChat** der DragonCast-Einstellungen trägst du die Links deiner SleepyChat-Feeds ein: kombinierter Chat (Dock **DragonCast Multi-Chat**), nur Ereignisse (Dock **DragonCast Aktivität**) und beliebig viele eigene Feeds mit eigenem Namen. Pro Feed: „Als Dock“ (im Menü Docks als „DragonCast <Name>“) und „Als Quelle“ (auswählbar in der Quelle **DragonCast Chat**, die einen Feed im Stream zeigt, ohne den Link in die Szenensammlung zu schreiben). Ein Knopf öffnet SleepyChat selbst in einem Fenster in OBS, das nicht unter Docks steht. Die Links gehören zum Profil und werden verschlüsselt gespeichert. **Kick als Dienst:** Im Stream-Dialog gibt es „Kick“ statt Benutzerdefiniert; du fügst nur den Stream-Schlüssel ein, der Server ist vorgegeben.
+- **Streamer.bot** (DragonCast-Einstellungen → Streamer.bot): Chat, Ereignisse und Zuschauerzahlen von **Twitch**, **YouTube** und **Kick** kommen von einem laufenden [Streamer.bot](https://streamer.bot) über dessen WebSocket-Server, mit den dort angemeldeten Konten – DragonCast braucht keine eigene Anmeldung und keine Entwickler-Apps (TikTok wird nicht unterstützt). Zum Senden in den Chat in Streamer.bot „Authentication“ aktivieren und dasselbe Passwort eintragen. Die Verbindung gehört zum **OBS-Profil**; für einen zweiten Kanal ein zweites Streamer.bot mit anderem Port. Dazu die Docks **DragonCast Multi-Chat** (Chat aller Plattformen mit Eingabezeile), **DragonCast Aktivität** (Follows, Abos, Bits, Kicks, Raids, Kanalpunkte, Super Chats, Mitgliedschaften) und **DragonCast Stream-Info** (Live-Status, Zuschauer, Titel, Kategorie). Im Stream-Info-Dock änderst du Titel und Kategorie auf Twitch, Kick und YouTube gleichzeitig (auch eigener Titel pro Plattform und YouTube-Kategorie). Dafür braucht Streamer.bot einmalig die Aktion „DragonCast Stream-Info“: im Dock „Import-Text kopieren“, dann in Streamer.bot **Import**. YouTube übernimmt Änderungen nur für einen laufenden oder geplanten Stream. Im Reiter **SleepyChat** der DragonCast-Einstellungen trägst du die Links deiner SleepyChat-Feeds ein: kombinierter Chat (Dock **DragonCast Multi-Chat**), nur Ereignisse (Dock **DragonCast Aktivität**) und beliebig viele eigene Feeds mit eigenem Namen. Pro Feed: „Als Dock“ (im Menü Docks als „DragonCast <Name>“) und „Als Quelle“ (auswählbar in der Quelle **DragonCast Chat**, die einen Feed im Stream zeigt, ohne den Link in die Szenensammlung zu schreiben). Ein Knopf öffnet SleepyChat selbst in einem Fenster in OBS, das nicht unter Docks steht. Die Links gehören zum Profil und werden verschlüsselt gespeichert. **Kick als Dienst:** Im Stream-Dialog gibt es „Kick“ statt Benutzerdefiniert; du fügst nur den Stream-Schlüssel ein, der Server ist vorgegeben.
 - Das OBS-Design **RedDragon** (Stile Drachenrot, Glut, Nacht und ein eigener Stil) kommt mit DragonDock; seine Farben stellst du unter Werkzeuge → DragonDock-Einstellungen → Design ein.
 - Die Sprache richtet sich nach der Einstellung in OBS
 
 Installation unter OBS 33: am einfachsten mit dem Installer aus den [Releases](https://github.com/RedDragonNode/dragoncast/releases) (`dragoncast-<Version>-windows-x64-installer.exe`, nicht signiert, SmartScreen: „Weitere Informationen“ → „Trotzdem ausführen“), oder den Ordner `dragoncast` aus dem ZIP nach `C:\ProgramData\obs-studio\plugins\` kopieren (portabel: `<OBS-Ordner>\plugins\`). Installiere dazu [DragonDock](https://github.com/RedDragonNode/dragondock) (eigener Ordner `plugins\dragondock\`): Es bringt Szenen-Dock, Favoriten, Layouts und das Einrasten der Docks.
 
-Fehler meldest du bitte als Issue auf GitHub: <https://github.com/RedDragonNode/dragoncast/issues>, mit OBS-Log (**Hilfe → Logdateien → Aktuelle Logdatei hochladen**).
+Fehler und Wünsche meldest du bitte als Issue auf GitHub: <https://github.com/RedDragonNode/dragoncast/issues/new/choose> (je ein Formular für Fehler und für Wünsche), bei Fehlern mit OBS-Log (**Hilfe → Logdateien → Aktuelle Logdatei hochladen**).
 
 ## License
 

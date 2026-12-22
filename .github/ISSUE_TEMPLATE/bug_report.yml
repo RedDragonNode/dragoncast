@@ -1,0 +1,69 @@
+name: Bug report / Fehler melden
+description: Something in DragonCast does not work as expected. / Etwas in DragonCast funktioniert nicht wie erwartet.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this! You can write in English or German.
+        Danke, dass du den Fehler meldest! Du kannst auf Englisch oder Deutsch schreiben.
+
+        **Please never paste stream keys, passwords or Streamer.bot passwords here.**
+        **Bitte nie Stream-Schlüssel oder Passwörter hier einfügen.**
+  - type: input
+    id: dragoncast-version
+    attributes:
+      label: DragonCast version / Version
+      description: Shown at the bottom of Tools → DragonCast Settings. / Steht unten in Werkzeuge → DragonCast-Einstellungen.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: obs-version
+    attributes:
+      label: OBS Studio version
+      description: Help → About. / Hilfe → Über.
+      placeholder: "33.0.3"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How is OBS installed? / Wie ist OBS installiert?
+      options:
+        - Normal install / Normale Installation
+        - Portable / Portabel
+    validations:
+      required: true
+  - type: checkboxes
+    id: companions
+    attributes:
+      label: Other Dragon plugins / Andere Dragon-Plugins
+      options:
+        - label: DragonDock is installed / DragonDock ist installiert
+        - label: DragonNest is installed / DragonNest ist installiert
+        - label: Streamer.bot is connected / Streamer.bot ist verbunden
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened? / Was ist passiert?
+      description: What did you do, what did you expect, and what happened instead? / Was hast du gemacht, was hast du erwartet, und was ist stattdessen passiert?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Schritte zum Nachstellen
+      placeholder: |
+        1. Open Tools → DragonCast Settings → Stream
+        2. ...
+  - type: input
+    id: log
+    attributes:
+      label: OBS log URL / Link zum OBS-Log
+      description: Help → Log Files → Upload Current Log File, then paste the link. / Hilfe → Logdateien → Aktuelle Logdatei hochladen, dann den Link einfügen.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or anything else / Screenshots oder sonstiges

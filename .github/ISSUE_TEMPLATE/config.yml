@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: DragonDock (scenes dock, layouts, theme / Szenen-Dock, Layouts, Design)
+    url: https://github.com/RedDragonNode/dragondock/issues
+    about: Problems with docks, layouts or the RedDragon theme belong to DragonDock. / Probleme mit Docks, Layouts oder dem Design gehören zu DragonDock.
+  - name: DragonNest (plugin overview and updates / Plugin-Übersicht und Updates)
+    url: https://github.com/RedDragonNode/DragonNest/issues
+    about: Problems with the Dragon plugin overview belong to DragonNest. / Probleme mit der Plugin-Übersicht gehören zu DragonNest.
