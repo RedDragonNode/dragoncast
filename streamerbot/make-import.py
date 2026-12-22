@@ -19,7 +19,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ACTION_ID = '6d0b8c3e-2f4a-4e71-9b5d-1c8e7a3f2d64'
 SUBACTION_ID = 'a7e2c95b-4d1f-4b38-8c6a-0f3e9d2b7a51'
 NAME = 'DragonCast Stream-Info'
-VERSION = '1.0.0'
+VERSION = '1.1.0'
 
 code = open(os.path.join(ROOT, 'streamerbot', 'StreamInfoAction.cs'), encoding='utf-8').read()
 code = code.replace('\r\n', '\n').replace('\n', '\r\n')
@@ -29,9 +29,10 @@ export = {
         'name': NAME,
         'author': 'RedDragonNode',
         'version': VERSION,
-        'description': 'Sets stream title and category on Twitch, Kick and YouTube for the DragonCast '
-                       '"Stream Info" dock in OBS. / Setzt Streamtitel und Kategorie auf Twitch, Kick '
-                       'und YouTube für das DragonCast-Dock „Stream-Info“ in OBS.',
+        'description': 'Sets stream title and category on Twitch, Kick and YouTube and searches Twitch '
+                       'categories for the DragonCast "Stream Info" dock in OBS. / Setzt Streamtitel und '
+                       'Kategorie auf Twitch, Kick und YouTube und sucht Twitch-Kategorien für das '
+                       'DragonCast-Dock „Stream-Info“ in OBS.',
         'autoRunAction': None,
         'minimumVersion': None,
     },
@@ -49,9 +50,10 @@ export = {
             'concurrent': False,
             'triggers': [],
             'subActions': [{
-                'name': 'Set title and category',
+                'name': 'Set title and category, search categories',
                 'description': 'Called by DragonCast over the WebSocket server (DoAction).',
-                'references': ['C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorlib.dll'],
+                'references': ['C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorlib.dll',
+                               'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\System.dll'],
                 'byteCode': base64.b64encode(code.encode('utf-8')).decode('ascii'),
                 'precompile': False,
                 'delayStart': False,

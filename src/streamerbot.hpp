@@ -13,6 +13,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include "chat-hub.hpp"
 
 #include <QHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
 #include <QSet>
@@ -56,9 +57,19 @@ public:
 		/* Empty: title / category above */
 		QString ownTitle[PlatformCount];
 		QString ownCategory[PlatformCount];
+		/* Twitch category id from a search: sets exactly that one (empty: by name) */
+		QString twitchCategoryId;
 	};
 	enum ActionState { ActionUnknown, ActionMissing, ActionInstalled };
 	ActionState Action() const { return action; }
+	/* Version the imported action reports (0: not known yet, 1: first one) */
+	int ActionVersion() const { return actionVersion; }
+	/* The version in data/streamerbot: older ones should be imported again */
+	static int LatestActionVersion();
+	/* Twitch category search through the action (needs version 2) */
+	bool CanSearch() const;
+	/* Returns the request id of the answer (CategoriesFound), or empty */
+	QString SearchCategories(const QString &query);
 	/* Asks Streamer.bot again whether the action is there */
 	void CheckAction();
 	/* Returns the request id that comes back with the result, or empty */
@@ -70,6 +81,9 @@ signals:
 	/* results: platform key ("twitch", "kick", "youtube") -> {title, category, name, error} */
 	void InfoChangeResult(const QString &requestId, const QJsonObject &results);
 	void InfoChangeFailed(const QString &requestId, const QString &error);
+	/* results: [{id, name, boxArt}]; error empty, "notwitch" or a message */
+	void CategoriesFound(const QString &requestId, const QString &query, const QJsonArray &results,
+			     const QString &error);
 
 private:
 	StreamerBot() = default;
@@ -85,6 +99,9 @@ private:
 	void MarkSeen(int platform);
 	void OnCustom(const QJsonObject &data);
 	void SetAction(ActionState state);
+	void AskActionVersion();
+	/* DoAction of the DragonCast Stream-Info action; returns the request id */
+	QString CallAction(QJsonObject args);
 
 	WebSocketClient *socket = nullptr;
 	QTimer retry;
@@ -102,4 +119,7 @@ private:
 	ActionState action = ActionUnknown;
 	/* Info changes waiting for the action's answer, by request id */
 	QHash<QString, InfoChange> changes;
+	int actionVersion = 0;
+	QString versionRequest;
+	QSet<QString> searches;
 };

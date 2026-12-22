@@ -68,6 +68,8 @@ target_sources(
     src/chat-hub.hpp
     src/chat-docks.cpp
     src/chat-docks.hpp
+    src/stream-info-editor.cpp
+    src/stream-info-editor.hpp
     src/third_party/browser-panel.hpp
     src/audio-tap.cpp
     src/audio-tap.hpp

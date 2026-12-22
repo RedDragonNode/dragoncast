@@ -14,6 +14,8 @@ the Free Software Foundation; either version 2 of the License, or
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <algorithm>
+
 #include <QCryptographicHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -29,6 +31,9 @@ static const char *InfoActionId = "6d0b8c3e-2f4a-4e71-9b5d-1c8e7a3f2d64";
 static const char *InfoActionName = "DragonCast Stream-Info";
 /* How long the action may take to answer */
 static const int InfoActionTimeoutMs = 20000;
+/* Version of streamerbot/StreamInfoAction.cs (its const Version) */
+static const int InfoActionVersion = 2;
+static const int SearchTimeoutMs = 15000;
 
 /* Streamer.bot's name of a platform */
 static QString PlatformKey(int platform)
@@ -250,6 +255,9 @@ void StreamerBot::Reconnect()
 	for (const QString &id : changes.keys())
 		emit InfoChangeFailed(id, T("Info.NotConnected"));
 	changes.clear();
+	searches.clear();
+	versionRequest.clear();
+	actionVersion = 0;
 	SetAction(ActionUnknown);
 	for (int p = 0; p < PlatformCount; p++) {
 		seen[p] = false;
@@ -412,12 +420,21 @@ void StreamerBot::OnResponse(const QJsonObject &response)
 			    a.value(QStringLiteral("name")).toString() == QLatin1String(InfoActionName))
 				found = true;
 		}
+		if (!(ok && found))
+			actionVersion = 0;
 		SetAction(ok && found ? ActionInstalled : ActionMissing);
-	} else if (request == QLatin1String("DoAction") && changes.contains(id) && !ok) {
-		changes.remove(id);
+		if (action == ActionInstalled)
+			AskActionVersion();
+	} else if (request == QLatin1String("DoAction") && !ok) {
 		const QString error = response.value(QStringLiteral("error")).toString();
-		emit InfoChangeFailed(id, error.isEmpty() ? T("Info.NoAnswer") : error);
-		CheckAction();
+		if (changes.remove(id)) {
+			emit InfoChangeFailed(id, error.isEmpty() ? T("Info.NoAnswer") : error);
+			CheckAction();
+		} else if (searches.remove(id)) {
+			emit CategoriesFound(id, QString(), QJsonArray(), error.isEmpty() ? T("Info.NoAnswer") : error);
+		} else if (id == versionRequest) {
+			versionRequest.clear();
+		}
 	} else if (request == QLatin1String("SendMessage") && !ok) {
 		const QString error = response.value(QStringLiteral("error")).toString();
 		for (int p = 0; p < PlatformCount; p++)
@@ -635,6 +652,56 @@ void StreamerBot::CheckAction()
 		Request(QStringLiteral("GetActions"), QJsonObject());
 }
 
+int StreamerBot::LatestActionVersion()
+{
+	return InfoActionVersion;
+}
+
+bool StreamerBot::CanSearch() const
+{
+	return ready && action == ActionInstalled && actionVersion >= 2 && Covers(PlatformTwitch);
+}
+
+QString StreamerBot::CallAction(QJsonObject args)
+{
+	/* The request id travels along, so the broadcast answer finds its way back */
+	const QString id = QStringLiteral("dc%1").arg(nextId + 1);
+	args.insert(QStringLiteral("dcRequestId"), id);
+	Request(QStringLiteral("DoAction"),
+		QJsonObject{{QStringLiteral("action"),
+			     QJsonObject{{QStringLiteral("id"), QLatin1String(InfoActionId)},
+					 {QStringLiteral("name"), QLatin1String(InfoActionName)}}},
+			    {QStringLiteral("args"), args}});
+	return id;
+}
+
+/* The first action answers a version question like an empty change: version 1 */
+void StreamerBot::AskActionVersion()
+{
+	if (!ready || !versionRequest.isEmpty())
+		return;
+	const QString id = CallAction(QJsonObject{{QStringLiteral("dcMode"), QStringLiteral("version")}});
+	versionRequest = id;
+	QTimer::singleShot(InfoActionTimeoutMs, this, [this, id]() {
+		if (versionRequest == id)
+			versionRequest.clear();
+	});
+}
+
+QString StreamerBot::SearchCategories(const QString &query)
+{
+	if (!CanSearch() || query.trimmed().isEmpty())
+		return QString();
+	const QString id = CallAction(QJsonObject{{QStringLiteral("dcMode"), QStringLiteral("search")},
+						  {QStringLiteral("dcQuery"), query.trimmed()}});
+	searches.insert(id);
+	QTimer::singleShot(SearchTimeoutMs, this, [this, id]() {
+		if (searches.remove(id))
+			emit CategoriesFound(id, QString(), QJsonArray(), T("Info.NoAnswer"));
+	});
+	return id;
+}
+
 QString StreamerBot::ChangeInfo(const InfoChange &change)
 {
 	if (!ready || action != ActionInstalled)
@@ -651,15 +718,10 @@ QString StreamerBot::ChangeInfo(const InfoChange &change)
 		if (p != PlatformYouTube)
 			args.insert(QStringLiteral("dcCategory") + name, change.ownCategory[p].trimmed());
 	}
-	/* The request id travels along, so the broadcast answer finds its way back */
-	const QString id = QStringLiteral("dc%1").arg(nextId + 1);
-	args.insert(QStringLiteral("dcRequestId"), id);
+	if (!change.twitchCategoryId.isEmpty())
+		args.insert(QStringLiteral("dcCategoryIdTwitch"), change.twitchCategoryId);
+	const QString id = CallAction(args);
 	changes.insert(id, change);
-	Request(QStringLiteral("DoAction"),
-		QJsonObject{{QStringLiteral("action"),
-			     QJsonObject{{QStringLiteral("id"), QLatin1String(InfoActionId)},
-					 {QStringLiteral("name"), QLatin1String(InfoActionName)}}},
-			    {QStringLiteral("args"), args}});
 	QTimer::singleShot(InfoActionTimeoutMs, this, [this, id]() {
 		if (changes.remove(id))
 			emit InfoChangeFailed(id, T("Info.NoAnswer"));
@@ -671,13 +733,31 @@ void StreamerBot::OnCustom(const QJsonObject &data)
 {
 	/* Other actions broadcast too: only our answers count */
 	QJsonObject o = data;
-	if (o.value(QStringLiteral("dragoncast")).toString() != QLatin1String("streaminfo-result") &&
-	    o.value(QStringLiteral("data")).isObject())
+	if (!o.value(QStringLiteral("dragoncast")).isString() && o.value(QStringLiteral("data")).isObject())
 		o = o.value(QStringLiteral("data")).toObject();
-	if (o.value(QStringLiteral("dragoncast")).toString() != QLatin1String("streaminfo-result"))
-		return;
+	const QString kind = o.value(QStringLiteral("dragoncast")).toString();
 	const QString id = o.value(QStringLiteral("requestId")).toString();
-	if (!changes.contains(id))
+	if (id.isEmpty())
+		return;
+	if (id == versionRequest &&
+	    (kind == QLatin1String("streaminfo-version") || kind == QLatin1String("streaminfo-result"))) {
+		versionRequest.clear();
+		actionVersion = kind == QLatin1String("streaminfo-version")
+					? std::max(1, o.value(QStringLiteral("version")).toInt())
+					: 1;
+		obs_log(LOG_INFO, "Streamer.bot action \"%s\" version %d (latest %d)", InfoActionName, actionVersion,
+			InfoActionVersion);
+		emit ActionChanged();
+		return;
+	}
+	if (kind == QLatin1String("category-search")) {
+		if (searches.remove(id))
+			emit CategoriesFound(id, o.value(QStringLiteral("query")).toString(),
+					     o.value(QStringLiteral("results")).toArray(),
+					     o.value(QStringLiteral("error")).toString());
+		return;
+	}
+	if (kind != QLatin1String("streaminfo-result") || !changes.contains(id))
 		return;
 	const InfoChange change = changes.take(id);
 	const QJsonObject results = o.value(QStringLiteral("results")).toObject();
