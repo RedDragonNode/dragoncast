@@ -536,9 +536,11 @@ void SettingsDialog::AddCanvas()
 	CanvasDialog dialog(T("Canvas.DefaultName"), 1080, 1920, 0, 0, true, this);
 	if (dialog.exec() != QDialog::Accepted)
 		return;
-	if (CanvasManager::Instance()
-		    ->CreateCanvas(dialog.Name(), dialog.Width(), dialog.Height(), dialog.FpsNum(), dialog.FpsDen())
-		    .isEmpty())
+	const QString uuid = CanvasManager::Instance()->CreateCanvas(dialog.Name(), dialog.Width(), dialog.Height(),
+								     dialog.FpsNum(), dialog.FpsDen());
+	if (!uuid.isEmpty())
+		CanvasManager::Instance()->SetTransition(uuid, dialog.Transition());
+	else
 		QMessageBox::warning(this, T("Canvas.TitleAdd"), T("Canvas.CreateFailed"));
 }
 
@@ -550,11 +552,13 @@ void SettingsDialog::EditCanvas()
 		return;
 	CanvasDialog dialog(CanvasManager::Instance()->CanvasName(uuid), info->width, info->height, info->fpsNum,
 			    info->fpsDen, false, this);
+	dialog.SetTransition(info->transition);
 	if (dialog.exec() != QDialog::Accepted)
 		return;
 	if (!CanvasManager::Instance()->UpdateCanvas(uuid, dialog.Name(), dialog.Width(), dialog.Height(),
 						     dialog.FpsNum(), dialog.FpsDen()))
 		QMessageBox::warning(this, T("Canvas.TitleEdit"), T("Canvas.CreateFailed"));
+	CanvasManager::Instance()->SetTransition(uuid, dialog.Transition());
 }
 
 void SettingsDialog::DeleteCanvas()

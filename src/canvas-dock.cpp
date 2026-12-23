@@ -501,7 +501,7 @@ void CanvasPreview::Draw(void *data, uint32_t cx, uint32_t cy)
 obs_source_t *CanvasPreview::SceneSource() const
 {
 	obs_canvas_t *canvas = obs_weak_canvas_get_canvas(weakCanvas);
-	obs_source_t *source = canvas ? obs_canvas_get_channel(canvas, 0) : nullptr;
+	obs_source_t *source = CanvasManager::CurrentScene(canvas);
 	obs_canvas_release(canvas);
 	if (source && !obs_scene_from_source(source)) {
 		obs_source_release(source);
@@ -1261,7 +1261,7 @@ void CanvasDock::RefreshScenes()
 		}
 	}
 
-	obs_source_t *current = obs_canvas_get_channel(canvas, 0);
+	obs_source_t *current = CanvasManager::CurrentScene(canvas);
 	const QString currentUuid = current ? Str(obs_source_get_uuid(current)) : QString();
 	obs_source_release(current);
 	obs_canvas_release(canvas);
@@ -1324,10 +1324,8 @@ void CanvasDock::SceneSelected(const QString &sceneUuid)
 {
 	obs_canvas_t *canvas = Canvas();
 	obs_source_t *scene = FindScene(sceneUuid);
-	if (canvas && scene) {
-		obs_canvas_set_channel(canvas, 0, scene);
-		CanvasManager::Instance()->SetActiveScene(uuid, Str(obs_source_get_name(scene)));
-	}
+	if (canvas && scene)
+		CanvasManager::Instance()->SwitchScene(uuid, scene);
 	obs_source_release(scene);
 	obs_canvas_release(canvas);
 	RefreshSources();
@@ -1362,6 +1360,7 @@ void CanvasDock::AddScene()
 			sceneTree->AssignToFolder(sceneUuid, dialog.FolderId());
 			if (!dialog.LinkedScene().isEmpty())
 				CanvasManager::Instance()->SetLink(uuid, dialog.LinkedScene(), sceneUuid);
+			CanvasManager::Instance()->FinishTransition(uuid);
 			obs_canvas_set_channel(canvas, 0, obs_scene_get_source(scene));
 			CanvasManager::Instance()->SetActiveScene(uuid, name);
 			obs_scene_release(scene);
@@ -1383,6 +1382,8 @@ void CanvasDock::RemoveScene(const QString &sceneUuid)
 
 	const QString name = Str(obs_source_get_name(scene));
 	if (AskYesNo(this, T("Canvas.RemoveScene"), T("Canvas.RemoveSceneText").arg(name))) {
+		/* A running transition would still hold the scene */
+		CanvasManager::Instance()->FinishTransition(uuid);
 		obs_source_t *current = obs_canvas_get_channel(canvas, 0);
 		if (current == scene) {
 			WatchScene(nullptr);
@@ -1446,7 +1447,7 @@ static bool CollectItems(obs_scene_t *, obs_sceneitem_t *item, void *param)
 void CanvasDock::RefreshSources()
 {
 	obs_canvas_t *canvas = Canvas();
-	obs_source_t *current = canvas ? obs_canvas_get_channel(canvas, 0) : nullptr;
+	obs_source_t *current = CanvasManager::CurrentScene(canvas);
 	obs_canvas_release(canvas);
 	WatchScene(current);
 	obs_source_release(current);

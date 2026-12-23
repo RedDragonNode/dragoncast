@@ -10,13 +10,17 @@ the Free Software Foundation; either version 2 of the License, or
 
 #pragma once
 
+#include "canvas-manager.hpp"
+
 #include <QDialog>
 
 class QComboBox;
+class QFormLayout;
+class QHBoxLayout;
 class QLineEdit;
 class QSpinBox;
 
-/* Create or edit an additional canvas: name, size preset or own size, FPS */
+/* Create or edit an additional canvas: name, size preset or own size, FPS, transition */
 class CanvasDialog : public QDialog {
 	Q_OBJECT
 
@@ -29,16 +33,26 @@ public:
 	int Height() const;
 	int FpsNum() const;
 	int FpsDen() const;
+	void SetTransition(const CanvasTransition &transition);
+	CanvasTransition Transition() const;
 
 protected:
 	void accept() override;
 
 private:
 	void PresetChanged();
+	void TransitionChanged();
+	void BrowseStinger();
 
 	QLineEdit *nameEdit;
 	QComboBox *preset;
 	QSpinBox *width;
 	QSpinBox *height;
 	QComboBox *fps;
+	QFormLayout *form;
+	QComboBox *transition;
+	QSpinBox *fadeMs;
+	QHBoxLayout *stingerRow;
+	QLineEdit *stingerPath;
+	QSpinBox *stingerPoint;
 };

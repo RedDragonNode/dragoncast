@@ -14,11 +14,15 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSize>
 #include <QSpinBox>
 #include <QVBoxLayout>
@@ -37,7 +41,7 @@ CanvasDialog::CanvasDialog(const QString &name, int w, int h, int fpsNum, int fp
 	setMinimumWidth(380);
 
 	auto *layout = new QVBoxLayout(this);
-	auto *form = new QFormLayout();
+	form = new QFormLayout();
 	layout->addLayout(form);
 
 	nameEdit = new QLineEdit(name, this);
@@ -77,6 +81,37 @@ CanvasDialog::CanvasDialog(const QString &name, int w, int h, int fpsNum, int fp
 	fps->setCurrentIndex(fpsIndex);
 	form->addRow(T("Canvas.Fps"), fps);
 
+	transition = new QComboBox(this);
+	transition->addItem(T("Canvas.TransitionCut"), CanvasTransition::Cut);
+	transition->addItem(T("Canvas.TransitionFade"), CanvasTransition::Fade);
+	transition->addItem(T("Canvas.TransitionStinger"), CanvasTransition::Stinger);
+	transition->setToolTip(T("Canvas.TransitionTip"));
+	form->addRow(T("Canvas.Transition"), transition);
+
+	fadeMs = new QSpinBox(this);
+	fadeMs->setRange(50, 20000);
+	fadeMs->setSingleStep(50);
+	fadeMs->setSuffix(QStringLiteral(" ms"));
+	form->addRow(T("Canvas.TransitionDuration"), fadeMs);
+
+	stingerRow = new QHBoxLayout();
+	stingerPath = new QLineEdit(this);
+	auto *browse = new QPushButton(T("Canvas.StingerBrowse"), this);
+	stingerRow->addWidget(stingerPath, 1);
+	stingerRow->addWidget(browse);
+	form->addRow(T("Canvas.StingerFile"), stingerRow);
+
+	stingerPoint = new QSpinBox(this);
+	stingerPoint->setRange(0, 120000);
+	stingerPoint->setSingleStep(50);
+	stingerPoint->setSuffix(QStringLiteral(" ms"));
+	stingerPoint->setToolTip(T("Canvas.StingerPointTip"));
+	form->addRow(T("Canvas.StingerPoint"), stingerPoint);
+
+	connect(browse, &QPushButton::clicked, this, &CanvasDialog::BrowseStinger);
+	connect(transition, &QComboBox::currentIndexChanged, this, [this](int) { TransitionChanged(); });
+	SetTransition(CanvasTransition());
+
 	int presetIndex = preset->findData(QSize(w, h));
 	preset->setCurrentIndex(presetIndex >= 0 ? presetIndex : preset->count() - 1);
 	PresetChanged();
@@ -100,10 +135,56 @@ void CanvasDialog::PresetChanged()
 	height->setEnabled(custom);
 }
 
+void CanvasDialog::TransitionChanged()
+{
+	const int type = transition->currentData().toInt();
+	form->setRowVisible(fadeMs, type == CanvasTransition::Fade);
+	form->setRowVisible(stingerRow, type == CanvasTransition::Stinger);
+	form->setRowVisible(stingerPoint, type == CanvasTransition::Stinger);
+	/* No empty space where rows were hidden */
+	if (isVisible()) {
+		layout()->activate();
+		resize(size().width(), sizeHint().height());
+	}
+}
+
+void CanvasDialog::BrowseStinger()
+{
+	const QString file = QFileDialog::getOpenFileName(
+		this, T("Canvas.StingerFile"), stingerPath->text(),
+		T("Canvas.StingerFilter") + QStringLiteral(" (*.webm *.mov *.mp4 *.mkv *.avi *.gif)"));
+	if (!file.isEmpty())
+		stingerPath->setText(QDir::toNativeSeparators(file));
+}
+
+void CanvasDialog::SetTransition(const CanvasTransition &t)
+{
+	transition->setCurrentIndex(std::max(0, transition->findData(t.type)));
+	fadeMs->setValue(t.fadeMs);
+	stingerPath->setText(QDir::toNativeSeparators(t.stingerPath));
+	stingerPoint->setValue(t.stingerPointMs);
+	TransitionChanged();
+}
+
+CanvasTransition CanvasDialog::Transition() const
+{
+	CanvasTransition t;
+	t.type = (CanvasTransition::Type)transition->currentData().toInt();
+	t.fadeMs = fadeMs->value();
+	t.stingerPath = QDir::fromNativeSeparators(stingerPath->text().trimmed());
+	t.stingerPointMs = stingerPoint->value();
+	return t;
+}
+
 void CanvasDialog::accept()
 {
 	if (nameEdit->text().trimmed().isEmpty()) {
 		QMessageBox::warning(this, windowTitle(), T("Error.NameRequired"));
+		return;
+	}
+	const CanvasTransition t = Transition();
+	if (t.type == CanvasTransition::Stinger && !QFileInfo(t.stingerPath).isFile()) {
+		QMessageBox::warning(this, windowTitle(), T("Canvas.StingerMissing"));
 		return;
 	}
 	QDialog::accept();

@@ -12,10 +12,22 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include <obs.h>
 
+#include <QElapsedTimer>
 #include <QHash>
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QTimer>
+
+/* How a canvas changes its scene */
+struct CanvasTransition {
+	enum Type { Cut, Fade, Stinger };
+	Type type = Cut;
+	int fadeMs = 300;
+	QString stingerPath;
+	/* When the stinger covers the picture and the scene changes behind it */
+	int stingerPointMs = 500;
+};
 
 /* Settings of an additional canvas created by this plugin. OBS saves the
  * canvas and its scenes in the scene collection, but not its resolution
@@ -33,6 +45,7 @@ struct CanvasInfo {
 	QHash<QString, QString> links;
 	/* Where its dock was (JSON), to put it back after switching collections */
 	QString dockState;
+	CanvasTransition transition;
 };
 
 class CanvasManager : public QObject {
@@ -62,10 +75,24 @@ public:
 	void SetSceneTree(const QString &uuid, const QString &json);
 	void SetDockState(const QString &uuid, const QString &json);
 
+	/* The scene a canvas shows; while a transition runs, the scene it leads to.
+	 * New reference or nullptr. */
+	static obs_source_t *CurrentScene(obs_canvas_t *canvas);
+	void SetTransition(const QString &uuid, const CanvasTransition &transition);
+	/* Show another scene, with the transition of the canvas */
+	void SwitchScene(const QString &uuid, obs_source_t *scene);
+	/* End a running transition at once: the canvas shows the new scene */
+	void FinishTransition(const QString &uuid);
+	/* Also release the transition sources; the settings stay */
+	void DropAllTransitions();
+
 	/* Couple a canvas scene with an OBS scene (empty canvasScene: uncouple) */
 	void SetLink(const QString &uuid, const QString &obsScene, const QString &canvasScene);
 	/* Switch every canvas whose scenes are coupled with this OBS scene */
 	void FollowMainScene(const QString &obsScene);
+	/* The transition of the main canvas started: canvases with their own
+	 * transition start together with it */
+	void FollowMainTransition();
 
 	static bool FillVideoInfo(obs_video_info &ovi, int width, int height, int fpsNum, int fpsDen);
 
@@ -81,8 +108,20 @@ signals:
 	void LinksChanged(const QString &uuid);
 
 private:
-	CanvasManager() = default;
+	struct TransitionState {
+		obs_source_t *source = nullptr; /* private OBS transition, kept for the next switch */
+		bool running = false;
+		QElapsedTimer overdue; /* its time is up, but OBS has not ended it yet */
+	};
+
+	CanvasManager();
 	void Apply(CanvasInfo &info);
+	void Follow(const QString &obsScene, bool onlyWithTransition);
+	obs_source_t *TransitionSource(const CanvasInfo &info);
+	void DropTransition(const QString &uuid);
+	void CheckTransitions();
 
 	QList<CanvasInfo> canvases;
+	QHash<QString, TransitionState> transitions;
+	QTimer transitionTimer;
 };

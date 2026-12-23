@@ -14,7 +14,11 @@ the Free Software Foundation; either version 2 of the License, or
 #include <obs-frontend-api.h>
 #include <plugin-support.h>
 
+#include <QFileInfo>
+#include <QStringList>
+
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 CanvasManager *CanvasManager::Instance()
@@ -96,7 +100,7 @@ void CanvasManager::Apply(CanvasInfo &info)
 			obs_log(LOG_WARNING, "Could not set video for canvas '%s'", obs_canvas_get_name(canvas));
 	}
 
-	obs_source_t *current = obs_canvas_get_channel(canvas, 0);
+	obs_source_t *current = CurrentScene(canvas);
 	if (!current) {
 		std::pair<obs_canvas_t *, QString> data(canvas, info.activeScene);
 		if (!info.activeScene.isEmpty())
@@ -115,7 +119,7 @@ void CanvasManager::Save(obs_data_t *data)
 		obs_canvas_t *canvas = GetCanvas(info.uuid);
 		if (!canvas)
 			continue;
-		obs_source_t *current = obs_canvas_get_channel(canvas, 0);
+		obs_source_t *current = CurrentScene(canvas);
 		if (current)
 			info.activeScene = QString::fromUtf8(obs_source_get_name(current));
 		obs_source_release(current);
@@ -135,6 +139,10 @@ void CanvasManager::Save(obs_data_t *data)
 			obs_data_set_string(links, it.key().toUtf8().constData(), it.value().toUtf8().constData());
 		obs_data_set_obj(item, "links", links);
 		obs_data_release(links);
+		obs_data_set_int(item, "transition", info.transition.type);
+		obs_data_set_int(item, "fade_ms", info.transition.fadeMs);
+		obs_data_set_string(item, "stinger_path", info.transition.stingerPath.toUtf8().constData());
+		obs_data_set_int(item, "stinger_point_ms", info.transition.stingerPointMs);
 		obs_data_array_push_back(array, item);
 		obs_data_release(item);
 	}
@@ -144,6 +152,7 @@ void CanvasManager::Save(obs_data_t *data)
 
 void CanvasManager::Load(obs_data_t *data)
 {
+	DropAllTransitions();
 	canvases.clear();
 
 	obs_data_array_t *array = data ? obs_data_get_array(data, "canvases") : nullptr;
@@ -164,6 +173,15 @@ void CanvasManager::Load(obs_data_t *data)
 			info.links.insert(QString::fromUtf8(obs_data_item_get_name(link)),
 					  QString::fromUtf8(obs_data_item_get_string(link)));
 		obs_data_release(links);
+		/* Collections saved before canvas transitions: cut, as before */
+		obs_data_set_default_int(item, "fade_ms", info.transition.fadeMs);
+		obs_data_set_default_int(item, "stinger_point_ms", info.transition.stingerPointMs);
+		const int type = (int)obs_data_get_int(item, "transition");
+		if (type == CanvasTransition::Fade || type == CanvasTransition::Stinger)
+			info.transition.type = (CanvasTransition::Type)type;
+		info.transition.fadeMs = (int)obs_data_get_int(item, "fade_ms");
+		info.transition.stingerPath = QString::fromUtf8(obs_data_get_string(item, "stinger_path"));
+		info.transition.stingerPointMs = (int)obs_data_get_int(item, "stinger_point_ms");
 		obs_data_release(item);
 
 		if (info.width < 16 || info.height < 16 || info.fpsNum < 1 || info.fpsDen < 1)
@@ -176,6 +194,8 @@ void CanvasManager::Load(obs_data_t *data)
 
 		Apply(info);
 		canvases.append(info);
+		/* Create it now, so a stinger has its first frame ready */
+		TransitionSource(info);
 	}
 	obs_data_array_release(array);
 
@@ -184,6 +204,8 @@ void CanvasManager::Load(obs_data_t *data)
 
 void CanvasManager::Clear()
 {
+	/* OBS checks that all sources are released */
+	DropAllTransitions();
 	if (canvases.isEmpty())
 		return;
 	canvases.clear();
@@ -241,6 +263,7 @@ bool CanvasManager::UpdateCanvas(const QString &uuid, const QString &name, int w
 		bool ok = true;
 		if (info.width != width || info.height != height || info.fpsNum != fpsNum || info.fpsDen != fpsDen) {
 			emit CanvasAboutToChange(uuid);
+			FinishTransition(uuid);
 			obs_video_info ovi;
 			ok = FillVideoInfo(ovi, width, height, fpsNum, fpsDen) && obs_canvas_reset_video(canvas, &ovi);
 			if (ok) {
@@ -280,6 +303,7 @@ void CanvasManager::MoveCanvas(const QString &uuid, int delta)
 void CanvasManager::RemoveCanvas(const QString &uuid)
 {
 	emit CanvasAboutToChange(uuid);
+	DropTransition(uuid);
 
 	obs_canvas_t *canvas = GetCanvas(uuid);
 	if (canvas) {
@@ -326,11 +350,205 @@ void CanvasManager::SetLink(const QString &uuid, const QString &obsScene, const 
 	}
 }
 
-void CanvasManager::FollowMainScene(const QString &obsScene)
+/* ---- Transitions ---- */
+
+CanvasManager::CanvasManager()
+{
+	/* Transitions end on the graphics or audio thread; looking after them here
+	 * keeps all changes of the canvases on the UI thread */
+	transitionTimer.setInterval(50);
+	connect(&transitionTimer, &QTimer::timeout, this, &CanvasManager::CheckTransitions);
+}
+
+obs_source_t *CanvasManager::CurrentScene(obs_canvas_t *canvas)
+{
+	obs_source_t *source = canvas ? obs_canvas_get_channel(canvas, 0) : nullptr;
+	if (!source || obs_source_get_type(source) != OBS_SOURCE_TYPE_TRANSITION)
+		return source;
+	obs_source_t *scene = obs_transition_get_active_source(source);
+	obs_source_release(source);
+	return scene;
+}
+
+void CanvasManager::SetTransition(const QString &uuid, const CanvasTransition &transition)
 {
 	for (CanvasInfo &info : canvases) {
+		if (info.uuid != uuid)
+			continue;
+		DropTransition(uuid);
+		info.transition = transition;
+		/* Create it now, so a stinger has its first frame ready */
+		TransitionSource(info);
+	}
+}
+
+/* The OBS transition of a canvas, or nullptr to cut */
+obs_source_t *CanvasManager::TransitionSource(const CanvasInfo &info)
+{
+	const CanvasTransition &t = info.transition;
+	if (t.type == CanvasTransition::Cut)
+		return nullptr;
+	if (t.type == CanvasTransition::Stinger && !QFileInfo::exists(t.stingerPath)) {
+		obs_log(LOG_WARNING, "Stinger video of a canvas not found: '%s'", t.stingerPath.toUtf8().constData());
+		return nullptr;
+	}
+
+	TransitionState &state = transitions[info.uuid];
+	if (!state.source) {
+		obs_data_t *settings = obs_data_create();
+		if (t.type == CanvasTransition::Stinger) {
+			obs_data_set_string(settings, "path", t.stingerPath.toUtf8().constData());
+			obs_data_set_int(settings, "transition_point", t.stingerPointMs);
+			/* Hardware decoders drop the transparency of WebM videos */
+			obs_data_set_bool(settings, "hw_decode", false);
+		}
+		state.source = obs_source_create_private(t.type == CanvasTransition::Stinger ? "obs_stinger_transition"
+											     : "fade_transition",
+							 "DragonCast canvas transition", settings);
+		obs_data_release(settings);
+		if (!state.source)
+			return nullptr;
+		obs_transition_set_scale_type(state.source, OBS_TRANSITION_SCALE_ASPECT);
+		obs_transition_set_alignment(state.source, OBS_ALIGN_CENTER);
+	}
+	obs_transition_set_size(state.source, (uint32_t)info.width, (uint32_t)info.height);
+	return state.source;
+}
+
+void CanvasManager::SwitchScene(const QString &uuid, obs_source_t *scene)
+{
+	const CanvasInfo *info = Find(uuid);
+	obs_canvas_t *canvas = info && scene ? GetCanvas(uuid) : nullptr;
+	if (!canvas)
+		return;
+
+	obs_source_t *current = CurrentScene(canvas);
+	if (current != scene) {
+		obs_source_t *transition = current ? TransitionSource(*info) : nullptr;
+		bool started = false;
+		if (transition) {
+			TransitionState &state = transitions[uuid];
+			obs_source_t *shown = obs_canvas_get_channel(canvas, 0);
+			if (shown != transition) {
+				/* Clean start, also if the scene was replaced while it ran */
+				FinishTransition(uuid);
+				obs_transition_set(transition, current);
+				obs_canvas_set_channel(canvas, 0, transition);
+			}
+			obs_source_release(shown);
+			started = obs_transition_start(transition, OBS_TRANSITION_MODE_AUTO,
+						       (uint32_t)std::max(1, info->transition.fadeMs), scene);
+			state.running = true;
+			state.overdue.invalidate();
+			transitionTimer.start();
+		}
+		if (!started) {
+			obs_canvas_set_channel(canvas, 0, scene);
+			FinishTransition(uuid);
+		}
+		SetActiveScene(uuid, QString::fromUtf8(obs_source_get_name(scene)));
+		obs_log(LOG_DEBUG, "canvas '%s' switches to '%s' (%s)", obs_canvas_get_name(canvas),
+			obs_source_get_name(scene), started ? "transition" : "cut");
+	}
+	obs_source_release(current);
+	obs_canvas_release(canvas);
+}
+
+void CanvasManager::FinishTransition(const QString &uuid)
+{
+	auto it = transitions.find(uuid);
+	if (it == transitions.end() || !it->source || !it->running)
+		return;
+	it->running = false;
+
+	/* Put the scene itself back in its place */
+	if (obs_canvas_t *canvas = GetCanvas(uuid)) {
+		obs_source_t *shown = obs_canvas_get_channel(canvas, 0);
+		if (shown == it->source) {
+			obs_source_t *scene = obs_transition_get_active_source(it->source);
+			obs_canvas_set_channel(canvas, 0, scene);
+			obs_source_release(scene);
+		}
+		obs_source_release(shown);
+		obs_canvas_release(canvas);
+	}
+	if (obs_transition_is_active(it->source))
+		obs_transition_force_stop(it->source);
+	/* Keeps no reference to the scenes */
+	obs_transition_clear(it->source);
+}
+
+void CanvasManager::DropTransition(const QString &uuid)
+{
+	FinishTransition(uuid);
+	obs_source_release(transitions.take(uuid).source);
+}
+
+void CanvasManager::DropAllTransitions()
+{
+	const QStringList uuids = transitions.keys();
+	for (const QString &uuid : uuids)
+		DropTransition(uuid);
+}
+
+void CanvasManager::CheckTransitions()
+{
+	bool running = false;
+	const QStringList uuids = transitions.keys();
+	for (const QString &uuid : uuids) {
+		TransitionState &state = transitions[uuid];
+		if (!state.running)
+			continue;
+		bool done = !obs_transition_is_active(state.source);
+		if (!done && obs_transition_get_time(state.source) >= 1.0f) {
+			if (!state.overdue.isValid())
+				state.overdue.start();
+			done = state.overdue.elapsed() > 500;
+		}
+		if (done)
+			FinishTransition(uuid);
+		else
+			running = true;
+	}
+	if (!running)
+		transitionTimer.stop();
+}
+
+void CanvasManager::FollowMainScene(const QString &obsScene)
+{
+	Follow(obsScene, false);
+}
+
+void CanvasManager::FollowMainTransition()
+{
+	/* Moving the T-bar by hand can still be taken back: wait for the result */
+	if (obs_frontend_preview_program_mode_active() && obs_frontend_get_tbar_position() > 0)
+		return;
+
+	obs_source_t *transition = obs_get_output_source(0);
+	if (transition && obs_source_get_type(transition) == OBS_SOURCE_TYPE_TRANSITION &&
+	    obs_transition_is_active(transition)) {
+		if (obs_source_t *target = obs_transition_get_source(transition, OBS_TRANSITION_SOURCE_B)) {
+			/* Studio mode shows a copy of the scene: find the original by name */
+			QString uuid = QString::fromUtf8(obs_source_get_uuid(target));
+			obs_frontend_source_list scenes = {};
+			obs_frontend_get_scenes(&scenes);
+			for (size_t i = 0; i < scenes.sources.num; i++)
+				if (!strcmp(obs_source_get_name(scenes.sources.array[i]), obs_source_get_name(target)))
+					uuid = QString::fromUtf8(obs_source_get_uuid(scenes.sources.array[i]));
+			obs_frontend_source_list_free(&scenes);
+			obs_source_release(target);
+			Follow(uuid, true);
+		}
+	}
+	obs_source_release(transition);
+}
+
+void CanvasManager::Follow(const QString &obsScene, bool onlyWithTransition)
+{
+	for (const CanvasInfo &info : Canvases()) {
 		const QString target = info.links.value(obsScene);
-		if (target.isEmpty())
+		if (target.isEmpty() || (onlyWithTransition && info.transition.type == CanvasTransition::Cut))
 			continue;
 		obs_canvas_t *canvas = GetCanvas(info.uuid);
 		if (!canvas)
@@ -352,8 +570,7 @@ void CanvasManager::FollowMainScene(const QString &obsScene)
 			},
 			&find);
 		if (find.found) {
-			obs_canvas_set_channel(canvas, 0, find.found);
-			info.activeScene = QString::fromUtf8(obs_source_get_name(find.found));
+			SwitchScene(info.uuid, find.found);
 			obs_source_release(find.found);
 		}
 		obs_canvas_release(canvas);

@@ -305,6 +305,47 @@ MODULE_EXPORT const char *obs_module_description(void)
 	return obs_module_text("Description");
 }
 
+/* The transition of the main canvas starts */
+static void main_transition_started(void *, calldata_t *)
+{
+	CanvasManager *manager = CanvasManager::Instance();
+	QMetaObject::invokeMethod(manager, &CanvasManager::FollowMainTransition, Qt::QueuedConnection);
+}
+
+static void WatchMainTransition(obs_source_t *source, bool watch)
+{
+	if (!source || obs_source_get_type(source) != OBS_SOURCE_TYPE_TRANSITION)
+		return;
+	signal_handler_t *sh = obs_source_get_signal_handler(source);
+	if (watch)
+		signal_handler_connect(sh, "transition_start", main_transition_started, nullptr);
+	else
+		signal_handler_disconnect(sh, "transition_start", main_transition_started, nullptr);
+}
+
+/* OBS's transitions are private sources, so there is no global signal for them.
+ * The one in use sits in channel 0 of the main canvas; OBS puts it there before
+ * it starts, also quick transitions and those set for a single scene. */
+static void main_channel_changed(void *, calldata_t *data)
+{
+	if (calldata_int(data, "channel") != 0)
+		return;
+	WatchMainTransition(static_cast<obs_source_t *>(calldata_ptr(data, "prev_source")), false);
+	WatchMainTransition(static_cast<obs_source_t *>(calldata_ptr(data, "source")), true);
+}
+
+static void WatchMainTransitions(bool watch)
+{
+	signal_handler_t *sh = obs_get_signal_handler();
+	if (watch)
+		signal_handler_connect(sh, "channel_change", main_channel_changed, nullptr);
+	else
+		signal_handler_disconnect(sh, "channel_change", main_channel_changed, nullptr);
+	obs_source_t *current = obs_get_output_source(0);
+	WatchMainTransition(current, watch);
+	obs_source_release(current);
+}
+
 static void frontend_event(enum obs_frontend_event event, void *)
 {
 	if (!dock)
@@ -343,6 +384,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 					canvasDock->RefreshSources();
 		});
 		startupDone = true;
+		WatchMainTransitions(true);
 		/* Chat, activity and stream info from Streamer.bot */
 		StreamerBot::Instance()->Start();
 		SetObsStreamReady(true);
@@ -366,6 +408,8 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		SleepyChatProfileChanged();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
+		WatchMainTransitions(false);
+		CanvasManager::Instance()->DropAllTransitions();
 		dock->Shutdown();
 		RemoveAllCanvasDocks();
 		StreamerBot::Instance()->Stop();
