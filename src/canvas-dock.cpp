@@ -15,6 +15,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include "plugin-icons.hpp"
 #include "obs-style.hpp"
 #include "new-scene-dialog.hpp"
+#include "source-search.hpp"
 #include "canvas-projector.hpp"
 
 #include <obs-module.h>
@@ -1708,16 +1709,19 @@ void CanvasDock::AddExistingDirectly(QDialog *dialog)
 	if (!button || !visibleBox || !disconnect(button, &QAbstractButton::clicked, dialog, nullptr))
 		return;
 
-	connect(button, &QAbstractButton::clicked, this, [this, dialog, visibleBox]() {
+	SourceSearch *search = SourceSearch::Install(dialog);
+	connect(button, &QAbstractButton::clicked, this, [this, dialog, visibleBox, search]() {
 		const bool visible = visibleBox->isChecked();
-		for (QAbstractButton *entry : dialog->findChildren<QAbstractButton *>()) {
-			if (QString::fromLatin1(entry->metaObject()->className()) !=
+		QList<QAbstractButton *> tiles = search ? search->SelectedTiles()
+							: dialog->findChildren<QAbstractButton *>();
+		for (QAbstractButton *tile : tiles) {
+			if (QString::fromLatin1(tile->metaObject()->className()) !=
 				    QStringLiteral("SourceSelectButton") ||
-			    !entry->isChecked())
+			    !tile->isChecked())
 				continue;
 			/* The label follows when the source is renamed meanwhile */
-			auto *label = entry->findChild<QLabel *>(QStringLiteral("name"));
-			const QString name = label ? label->text() : entry->accessibleName();
+			auto *label = tile->findChild<QLabel *>(QStringLiteral("name"));
+			const QString name = label ? label->text() : tile->accessibleName();
 			obs_source_t *source = obs_get_source_by_name(name.toUtf8().constData());
 			AddExistingSource(source, visible);
 			obs_source_release(source);

@@ -84,6 +84,8 @@ target_sources(
     src/canvas-dock.hpp
     src/canvas-dialog.cpp
     src/canvas-dialog.hpp
+    src/source-search.cpp
+    src/source-search.hpp
     src/properties-view.hpp
     src/multistream-dock.cpp
     src/multistream-dock.hpp
