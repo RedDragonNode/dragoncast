@@ -11,6 +11,7 @@ the Free Software Foundation; either version 2 of the License, or
 #pragma once
 
 #include <QLineF>
+#include <QPointer>
 #include <QVector>
 
 #include <mutex>
@@ -20,6 +21,9 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include <QWidget>
 
+#include <vector>
+
+class QDialog;
 class QListWidget;
 class QListWidgetItem;
 class QLabel;
@@ -139,12 +143,13 @@ private:
 	void OpenAddSource();
 	static QList<SceneEntry> MainScenes();
 	void FillLinkMenu(QMenu *menu, const QString &sceneUuid);
+	void AddExistingDirectly(QDialog *dialog);
 	void StopRedirect();
 	void RenameSource(obs_source_t *source);
 	void MoveToCanvas(obs_sceneitem_t *item, bool visible);
 	static void OnRedirectItemAdd(void *data, calldata_t *cd);
 	void AddNewSource(const QString &id);
-	void AddExistingSource(obs_source_t *source);
+	void AddExistingSource(obs_source_t *source, bool visible = true);
 	void RemoveSource();
 	void MoveSource(enum obs_order_movement movement);
 	void FitSource(enum obs_bounds_type type);
@@ -163,8 +168,10 @@ private:
 	QString uuid;
 	obs_weak_canvas_t *weakCanvas;
 	obs_source_t *watchedScene = nullptr;
-	/* Main scene watched while the OBS "add source" dialog adds for this canvas */
-	obs_source_t *redirectScene = nullptr;
+	/* OBS's "add source" dialog while it adds for this canvas, and the main
+	 * scenes watched meanwhile */
+	QPointer<QDialog> addDialog;
+	std::vector<obs_source_t *> redirectScenes;
 
 	CanvasPreview *preview;
 	SceneTree *sceneTree;

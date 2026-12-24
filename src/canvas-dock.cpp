@@ -21,6 +21,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <obs-frontend-api.h>
 #include <util/config-file.h>
 
+#include <QAbstractButton>
 #include <QAction>
 #include <functional>
 #include <QKeySequence>
@@ -46,6 +47,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QResizeEvent>
 #include <QShowEvent>
 #include <QSplitter>
+#include <QThread>
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <QWindow>
@@ -1634,10 +1636,18 @@ void CanvasDock::FillAddMenu(QMenu *menu)
 	obs_frontend_source_list_free(&scenes);
 }
 
+/* The main scene OBS's own docks work on */
+static obs_source_t *EditedMainScene()
+{
+	return obs_frontend_preview_program_mode_active() ? obs_frontend_get_current_preview_scene()
+							  : obs_frontend_get_current_scene();
+}
+
 /* "+" opens the add source dialog of OBS itself. That dialog always adds to
- * the current main scene, so while it is open this dock watches that scene:
- * a newly added item is hidden at once (so it never shows on stream) and then
- * moved into the current scene of this canvas. */
+ * the current main scene. Existing sources and scenes are therefore added here
+ * instead (AddExistingDirectly). For new sources this dock watches the main
+ * scenes while the dialog is open: a newly added item is hidden at once (so it
+ * never shows on stream) and then moved into the current scene of this canvas. */
 void CanvasDock::OpenAddSource()
 {
 	auto *mainWindow = static_cast<QWidget *>(obs_frontend_get_main_window());
@@ -1653,11 +1663,16 @@ void CanvasDock::OpenAddSource()
 	}
 
 	StopRedirect();
-	redirectScene = obs_frontend_preview_program_mode_active() ? obs_frontend_get_current_preview_scene()
-								   : obs_frontend_get_current_scene();
-	if (!redirectScene)
-		return;
-	signal_handler_connect(obs_source_get_signal_handler(redirectScene), "item_add", OnRedirectItemAdd, this);
+	obs_frontend_source_list scenes = {};
+	obs_frontend_get_scenes(&scenes);
+	for (size_t i = 0; i < scenes.sources.num; i++) {
+		obs_source_t *scene = obs_source_get_ref(scenes.sources.array[i]);
+		if (!scene)
+			continue;
+		signal_handler_connect(obs_source_get_signal_handler(scene), "item_add", OnRedirectItemAdd, this);
+		redirectScenes.push_back(scene);
+	}
+	obs_frontend_source_list_free(&scenes);
 
 	action->trigger();
 
@@ -1676,23 +1691,65 @@ void CanvasDock::OpenAddSource()
 	const QString canvasName = CanvasManager::Instance()->CanvasName(uuid);
 	dialog->setWindowTitle(dialog->windowTitle() + QStringLiteral(" ") + QChar(0x2192) + QStringLiteral(" ") +
 			       T("Canvas.DockTitle").arg(canvasName));
+	addDialog = dialog;
 	connect(dialog, &QObject::destroyed, this, &CanvasDock::StopRedirect);
+	AddExistingDirectly(dialog);
+}
+
+/* The "add existing" button of OBS's dialog, for this canvas. Through the main
+ * scene it would fail for the very scene shown there (a scene cannot contain
+ * itself), and undo in OBS would take a source out of the main scene. Should
+ * OBS change its dialog, its own button stays in place and the added item is
+ * moved like a new source. */
+void CanvasDock::AddExistingDirectly(QDialog *dialog)
+{
+	auto *button = dialog->findChild<QAbstractButton *>(QStringLiteral("addExistingButton"));
+	auto *visibleBox = dialog->findChild<QCheckBox *>(QStringLiteral("sourceVisible"));
+	if (!button || !visibleBox || !disconnect(button, &QAbstractButton::clicked, dialog, nullptr))
+		return;
+
+	connect(button, &QAbstractButton::clicked, this, [this, dialog, visibleBox]() {
+		const bool visible = visibleBox->isChecked();
+		for (QAbstractButton *entry : dialog->findChildren<QAbstractButton *>()) {
+			if (QString::fromLatin1(entry->metaObject()->className()) !=
+				    QStringLiteral("SourceSelectButton") ||
+			    !entry->isChecked())
+				continue;
+			/* The label follows when the source is renamed meanwhile */
+			auto *label = entry->findChild<QLabel *>(QStringLiteral("name"));
+			const QString name = label ? label->text() : entry->accessibleName();
+			obs_source_t *source = obs_get_source_by_name(name.toUtf8().constData());
+			AddExistingSource(source, visible);
+			obs_source_release(source);
+		}
+		dialog->close();
+	});
 }
 
 void CanvasDock::StopRedirect()
 {
-	if (!redirectScene)
-		return;
-	signal_handler_disconnect(obs_source_get_signal_handler(redirectScene), "item_add", OnRedirectItemAdd, this);
-	obs_source_release(redirectScene);
-	redirectScene = nullptr;
+	/* A dialog that is still closing must not end the redirect of the next one */
+	if (addDialog)
+		disconnect(addDialog, nullptr, this, nullptr);
+	addDialog = nullptr;
+	for (obs_source_t *scene : redirectScenes) {
+		signal_handler_disconnect(obs_source_get_signal_handler(scene), "item_add", OnRedirectItemAdd, this);
+		obs_source_release(scene);
+	}
+	redirectScenes.clear();
 }
 
 void CanvasDock::OnRedirectItemAdd(void *data, calldata_t *cd)
 {
 	auto *self = static_cast<CanvasDock *>(data);
 	auto *item = static_cast<obs_sceneitem_t *>(calldata_ptr(cd, "item"));
-	if (!item)
+	/* Only what the dialog adds: not, for example, remote control programs */
+	if (!item || QThread::currentThread() != self->thread())
+		return;
+	obs_source_t *edited = EditedMainScene();
+	const bool fromDialog = obs_scene_from_source(edited) == calldata_ptr(cd, "scene");
+	obs_source_release(edited);
+	if (!fromDialog)
 		return;
 
 	/* Hidden right away, so the main canvas never shows it */
@@ -1718,16 +1775,8 @@ void CanvasDock::MoveToCanvas(obs_sceneitem_t *item, bool visible)
 	if (!source)
 		return;
 
-	if (obs_scene_t *target = CurrentScene()) {
-		if (obs_scene_get_source(target) != source) {
-			if (obs_sceneitem_t *added = obs_scene_add(target, source)) {
-				obs_sceneitem_set_visible(added, visible);
-				SelectOnlyItem(target, added);
-			}
-		}
-	}
+	AddExistingSource(source, visible);
 	obs_source_release(source);
-	RefreshSources();
 }
 
 void CanvasDock::AddNewSource(const QString &id)
@@ -1768,14 +1817,17 @@ void CanvasDock::AddNewSource(const QString &id)
 	obs_source_release(source);
 }
 
-void CanvasDock::AddExistingSource(obs_source_t *source)
+void CanvasDock::AddExistingSource(obs_source_t *source, bool visible)
 {
 	obs_scene_t *scene = CurrentScene();
 	if (!scene || !source)
 		return;
 	if (obs_scene_get_source(scene) == source)
 		return;
-	obs_scene_add(scene, source);
+	if (obs_sceneitem_t *added = obs_scene_add(scene, source)) {
+		obs_sceneitem_set_visible(added, visible);
+		SelectOnlyItem(scene, added);
+	}
 	RefreshSources();
 }
 
