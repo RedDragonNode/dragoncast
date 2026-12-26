@@ -1,0 +1,698 @@
+# 😀 Smileys
+😀 Grinsen, lachen, froh | Grin, smile, happy
+😃 Lachen, froh, Freude | Smile, happy, joy
+😄 Strahlen, lachen, froh | Beaming, laugh, happy
+😁 Breites Grinsen, Zähne | Wide grin, teeth
+😆 Lachen mit zugekniffenen Augen, XD, haha | Laughing, XD, haha
+😅 Lachen mit Schweiß, puh, knapp | Sweat smile, phew
+😂 Freudentränen, lachen, lol, haha | Tears of joy, laugh, lol, haha
+🤣 Am Boden vor Lachen, rofl, lol | Rolling on the floor, rofl, lol
+🙂 Lächeln, nett | Slight smile, nice
+🙃 Kopfüber, ironisch | Upside down, irony
+😉 Zwinkern | Wink
+😊 Lächeln mit roten Wangen, lieb | Blush, sweet
+😇 Engel, Heiligenschein, brav | Angel, halo, innocent
+🥰 Verliebt mit Herzen, Liebe | In love, hearts
+😍 Herzaugen, verliebt, Liebe | Heart eyes, love
+🤩 Sternaugen, begeistert, wow | Star struck, wow, excited
+😘 Kuss mit Herz | Kiss, blow a kiss
+😋 Lecker, hungrig | Yummy, tasty
+😛 Zunge raus | Tongue out
+😜 Zwinkern mit Zunge, verrückt | Winking tongue, crazy
+🤪 Verrückt, albern | Zany, crazy, silly
+🤑 Geldgesicht, reich | Money face, rich
+🤗 Umarmung, willkommen | Hug, welcome
+🤭 Kichern, ups | Giggle, oops
+🤫 Pst, leise, geheim | Shush, quiet, secret
+🤔 Nachdenken, hmm, Frage | Thinking, hmm
+🫡 Salutieren, jawohl | Salute, yes sir
+🤨 Skeptisch, Augenbraue | Raised eyebrow, sceptical
+😐 Neutral, egal | Neutral, meh
+😶 Sprachlos, stumm | Speechless, no mouth
+😏 Frech grinsen, smirk | Smirk
+🙄 Augenrollen, genervt | Eye roll, annoyed
+😬 Grimasse, peinlich | Grimace, awkward
+😌 Erleichtert, entspannt | Relieved, relaxed
+😔 Nachdenklich, traurig | Pensive, sad
+😪 Schläfrig, müde | Sleepy, tired
+😴 Schlafen, müde, zzz | Sleeping, tired, zzz
+😷 Maske, krank | Mask, sick
+🤒 Fieber, krank | Fever, sick
+🤕 Verletzt, Verband, aua | Hurt, bandage, ouch
+🤢 Übel, schlecht | Nauseated, sick
+🤮 Kotzen, erbrechen, eklig | Vomiting, disgusting
+🤧 Niesen, Schnupfen | Sneeze, cold
+🥵 Heiß, schwitzen, Hitze | Hot, sweating, heat
+🥶 Kalt, frieren | Cold, freezing
+🥴 Benebelt, betrunken | Woozy, drunk
+😵 Schwindelig, ko | Dizzy, knocked out
+🤯 Kopf explodiert, krass, wow | Mind blown, wow
+🤠 Cowboy, Western | Cowboy, western
+🥳 Party, feiern, Geburtstag | Party, celebrate, birthday
+🥸 Verkleidet, Tarnung | Disguise
+😎 Cool, Sonnenbrille | Cool, sunglasses
+🤓 Nerd, Brille | Nerd, glasses
+🧐 Monokel, untersuchen | Monocle, inspect
+😕 Verwirrt | Confused
+😟 Besorgt | Worried
+🙁 Traurig | Sad, frown
+😮 Staunen, wow, oh | Surprised, wow, oh
+😲 Erstaunt, wow | Astonished, wow
+😳 Rot werden, peinlich | Flushed, embarrassed
+🥺 Bettelnde Augen, bitte | Pleading, please
+🥹 Gerührt, Tränen zurückhalten | Holding back tears, touched
+😨 Angst, erschrocken | Fearful, scared
+😰 Angstschweiß, nervös | Anxious sweat, nervous
+😢 Weinen, traurig | Crying, sad
+😭 Heulen, weinen, traurig | Sobbing, crying, sad
+😱 Schreien, Angst, Horror | Screaming, scared, horror
+😖 Gequält, frustriert | Confounded, frustrated
+😤 Schnauben, wütend, stolz | Triumph, steaming
+😡 Wütend, sauer, rage | Angry, mad, rage
+😠 Böse, sauer | Angry, grumpy
+🤬 Fluchen, wütend, rage | Swearing, rage
+😈 Teufel grinsend, frech | Smiling devil, naughty
+👿 Teufel wütend, böse | Angry devil, evil
+💀 Totenkopf, tot, Tod | Skull, dead, death
+☠️ Totenkopf mit Knochen, Pirat, Gift | Skull and crossbones, pirate, poison
+💩 Kackhaufen, Mist | Poop
+🤡 Clown | Clown
+👹 Oger, Monster, Oni | Ogre, monster, oni
+👺 Kobold, Tengu | Goblin, tengu
+👻 Geist, Halloween, Gespenst | Ghost, halloween
+👽 Alien, Außerirdischer | Alien, extraterrestrial
+👾 Pixelmonster, Retro, Game | Space invader, retro, game
+🤖 Roboter, Bot | Robot, bot
+🎃 Kürbis, Halloween | Pumpkin, halloween
+😺 Katze lachend | Smiling cat
+😸 Katze grinsend | Grinning cat
+😹 Katze mit Freudentränen | Cat with tears of joy
+😻 Katze mit Herzaugen, verliebt | Heart eyes cat, love
+🙀 Katze erschrocken | Scared cat
+😿 Katze weinend | Crying cat
+😾 Katze böse | Grumpy cat
+🙈 Affe nichts sehen, peinlich | See no evil monkey
+🙉 Affe nichts hören | Hear no evil monkey
+🙊 Affe nichts sagen | Speak no evil monkey
+# 👋 People
+👋 Winken, hallo, tschüss | Wave, hello, bye
+🤚 Handrücken, stopp | Raised back of hand, stop
+✋ Hand, stopp, high five | Raised hand, stop, high five
+🖖 Vulkanischer Gruß, Spock | Vulcan salute, spock
+👌 Okay, perfekt | OK hand, perfect
+🤌 Italienische Geste | Pinched fingers
+🤏 Bisschen, klein | Pinching, small
+✌️ Peace, Sieg | Peace, victory
+🤞 Daumen drücken, Glück, Finger gekreuzt | Fingers crossed, luck
+🤟 Ich liebe dich | Love you gesture
+🤘 Rock, Metal | Rock on, metal
+🤙 Ruf mich an, locker | Call me, hang loose
+👈 Links, zeigen | Point left
+👉 Rechts, zeigen | Point right
+👆 Oben, zeigen | Point up
+👇 Unten, zeigen | Point down
+☝️ Zeigefinger hoch, wichtig | Index finger up
+🫵 Du, zeigen | You, point at you
+👍 Daumen hoch, gut, ja, like | Thumbs up, good, yes, like
+👎 Daumen runter, schlecht, nein | Thumbs down, bad, no
+✊ Faust hoch | Raised fist
+👊 Faust, Schlag | Fist, punch
+🤛 Faust links, Fistbump | Left fist bump
+🤜 Faust rechts, Fistbump | Right fist bump
+👏 Klatschen, Applaus, bravo | Clap, applause, bravo
+🙌 Hände hoch, hurra, feiern | Raising hands, hooray
+🫶 Handherz, Liebe, danke | Heart hands, love, thanks
+👐 Offene Hände | Open hands
+🤲 Hände zusammen, bitten | Palms up
+🤝 Handschlag, Deal, Koop, Collab | Handshake, deal, coop, collab
+🙏 Danke, bitte, beten | Thanks, please, pray
+✍️ Schreiben | Writing
+💅 Nagellack, Nägel | Nail polish
+🤳 Selfie, Handy | Selfie
+💪 Muskel, stark, Kraft, Training | Muscle, strong, gym
+🧠 Gehirn, schlau, Hirn | Brain, smart
+👀 Augen, schauen, gucken | Eyes, look, watch
+👁️ Auge, sehen | Eye, see
+👄 Mund, Lippen | Mouth, lips
+👅 Zunge | Tongue
+👂 Ohr, hören | Ear, listen
+👶 Baby | Baby
+🧒 Kind | Child
+👦 Junge | Boy
+👧 Mädchen | Girl
+👨 Mann | Man
+👩 Frau | Woman
+🧔 Bart | Beard
+👴 Opa, alter Mann | Old man, grandpa
+👵 Oma, alte Frau | Old woman, grandma
+🙋 Hand heben, melden, hier | Raising hand, me
+🤷 Schulterzucken, keine Ahnung | Shrug, no idea
+🤦 Facepalm, oh nein | Facepalm
+🙅 Nein, verboten | No, not allowed
+🙆 Okay, alles gut | All good
+👮 Polizei, Mod | Police, mod
+🕵️ Detektiv, Geheimagent | Detective, spy
+💂 Wache | Guard
+👷 Bauarbeiter, Baustelle | Construction worker
+🤴 Prinz | Prince
+👸 Prinzessin | Princess
+🧙 Zauberer, Magier, Magie | Wizard, mage, magic
+🧚 Fee | Fairy
+🧛 Vampir, Dracula | Vampire
+🧜 Meerjungfrau | Mermaid
+🧝 Elf, Elfe | Elf
+🧞 Dschinn, Flaschengeist | Genie
+🧟 Zombie, untot | Zombie, undead
+🥷 Ninja | Ninja
+🦸 Superheld, Held | Superhero, hero
+🦹 Superschurke, Bösewicht | Supervillain
+🧑‍🚀 Astronaut, Weltraum | Astronaut, space
+🧑‍🚒 Feuerwehr | Firefighter
+🧑‍🍳 Koch, kochen | Cook, chef
+🧑‍🌾 Bauer, Landwirt, Farm | Farmer, farm
+🧑‍🔧 Mechaniker, Werkstatt | Mechanic
+🧑‍💻 Programmierer, Computer, PC | Developer, computer
+🧑‍🎤 Sänger, Rockstar | Singer, rock star
+🧑‍🎨 Künstler, malen | Artist, paint
+🎅 Weihnachtsmann, Nikolaus | Santa, christmas
+🤶 Weihnachtsfrau | Mrs. Claus, christmas
+👼 Engelchen | Baby angel
+💃 Tänzerin, tanzen | Dancing woman, dance
+🕺 Tänzer, tanzen | Dancing man, dance
+👯 Tanzpaar, Party | Dancers, party
+🏃 Laufen, rennen, Speedrun | Running, speedrun
+🚶 Gehen | Walking
+👫 Paar | Couple
+👪 Familie | Family
+👥 Personen, Gruppe, Team | People, group, team
+🗣️ Sprechen, reden, Talk | Speaking, talk
+# 🐉 Nature
+🐉 Drache, Dragon | Dragon
+🐲 Drachenkopf, Dragon | Dragon face
+🦖 T-Rex, Dino, Dinosaurier | T-Rex, dinosaur
+🦕 Dino, Dinosaurier, Langhals | Dinosaur, sauropod
+🐶 Hund | Dog
+🐕 Hund ganz | Dog standing
+🐺 Wolf | Wolf
+🦊 Fuchs | Fox
+🦝 Waschbär | Raccoon
+🐱 Katze | Cat
+🐈 Katze ganz | Cat standing
+🐈‍⬛ Schwarze Katze | Black cat
+🦁 Löwe | Lion
+🐯 Tiger | Tiger
+🐆 Leopard | Leopard
+🐴 Pferd | Horse
+🦄 Einhorn | Unicorn
+🦓 Zebra | Zebra
+🦌 Hirsch, Reh | Deer
+🐮 Kuh | Cow
+🐷 Schwein | Pig
+🐗 Wildschwein | Boar
+🐑 Schaf | Sheep
+🐐 Ziege, GOAT | Goat, greatest of all time
+🦙 Lama | Llama
+🐘 Elefant | Elephant
+🦣 Mammut | Mammoth
+🦏 Nashorn | Rhino
+🦛 Nilpferd | Hippo
+🐭 Maus | Mouse
+🐹 Hamster | Hamster
+🐰 Hase, Kaninchen, Ostern | Rabbit, bunny, easter
+🐿️ Eichhörnchen | Squirrel
+🦔 Igel | Hedgehog
+🦇 Fledermaus | Bat
+🐻 Bär | Bear
+🐻‍❄️ Eisbär | Polar bear
+🐨 Koala | Koala
+🐼 Panda | Panda
+🦥 Faultier | Sloth
+🦦 Otter | Otter
+🦨 Stinktier | Skunk
+🦘 Känguru | Kangaroo
+🦡 Dachs | Badger
+🐵 Affengesicht, Affe | Monkey face
+🐒 Affe | Monkey
+🦍 Gorilla | Gorilla
+🐔 Huhn | Chicken
+🐓 Hahn | Rooster
+🐣 Küken schlüpft, Ostern | Hatching chick, easter
+🐥 Küken | Chick
+🐧 Pinguin | Penguin
+🕊️ Taube, Frieden | Dove, peace
+🦅 Adler | Eagle
+🦆 Ente | Duck
+🦢 Schwan | Swan
+🦉 Eule | Owl
+🦩 Flamingo | Flamingo
+🦜 Papagei | Parrot
+🐸 Frosch, Pepe | Frog, pepe
+🐊 Krokodil | Crocodile
+🐢 Schildkröte, langsam | Turtle, slow
+🦎 Eidechse | Lizard
+🐍 Schlange | Snake
+🐳 Wal mit Fontäne | Spouting whale
+🐋 Wal | Whale
+🐬 Delfin | Dolphin
+🐟 Fisch | Fish
+🐠 Tropenfisch | Tropical fish
+🐡 Kugelfisch | Blowfish
+🦈 Hai | Shark
+🐙 Krake, Oktopus | Octopus
+🦀 Krabbe | Crab
+🦞 Hummer | Lobster
+🐌 Schnecke, langsam | Snail, slow
+🦋 Schmetterling | Butterfly
+🐛 Raupe, Bug | Bug, caterpillar
+🐜 Ameise | Ant
+🐝 Biene | Bee
+🐞 Marienkäfer, Glück | Ladybug, luck
+🕷️ Spinne | Spider
+🕸️ Spinnennetz | Spider web
+🦂 Skorpion | Scorpion
+🐾 Pfoten, Tier | Paw prints
+💐 Blumenstrauß | Bouquet
+🌸 Kirschblüte, Frühling | Cherry blossom, spring
+🌹 Rose, Liebe | Rose, love
+🥀 Welke Blume | Wilted flower
+🌺 Hibiskus, Blume | Hibiscus, flower
+🌻 Sonnenblume | Sunflower
+🌷 Tulpe, Frühling | Tulip, spring
+🌱 Keimling, Pflanze, neu | Seedling, plant, new
+🌲 Tannenbaum, Wald | Evergreen tree, forest
+🌳 Baum, Wald | Tree, forest
+🌴 Palme, Urlaub, Strand | Palm tree, holiday
+🌵 Kaktus | Cactus
+🌾 Getreide, Farm | Wheat, farm
+🌿 Kräuter, Natur | Herb, nature
+☘️ Kleeblatt | Shamrock
+🍀 Glücksklee, Glück, viel Glück | Four leaf clover, luck
+🍁 Ahornblatt, Herbst | Maple leaf, autumn
+🍂 Laub, Herbst | Fallen leaves, autumn
+🍄 Pilz | Mushroom
+🪨 Stein, Fels | Rock, stone
+🪵 Holz | Wood
+🌞 Sonne mit Gesicht, guten Morgen | Sun with face, good morning
+☀️ Sonne, Sommer | Sun, summer
+🌝 Vollmond mit Gesicht | Full moon face
+🌙 Mond, Nacht, gute Nacht | Moon, night, good night
+🌕 Vollmond | Full moon
+🌍 Erde, Welt | Earth, world
+🪐 Planet, Saturn, Weltraum | Planet, saturn, space
+⭐ Stern | Star
+🌟 Leuchtender Stern | Glowing star
+✨ Funkeln, Glitzer, neu | Sparkles, glitter, new
+💫 Sternenwirbel, schwindelig | Dizzy star
+☄️ Komet, Meteor | Comet, meteor
+⚡ Blitz, Strom, Energie | Lightning, power, energy
+🔥 Feuer, Flamme, heiß, Hype | Fire, flame, lit, hot, hype
+💥 Explosion, Bumm, Knall | Explosion, boom
+🌈 Regenbogen | Rainbow
+⛅ Wolkig, Wetter | Partly cloudy, weather
+☁️ Wolke | Cloud
+🌧️ Regen | Rain
+⛈️ Gewitter, Sturm | Thunderstorm
+🌩️ Gewitterwolke, Blitz | Lightning cloud
+🌪️ Tornado, Sturm | Tornado, storm
+🌫️ Nebel | Fog
+💨 Wind, schnell | Dash, wind, fast
+❄️ Schneeflocke, Winter, kalt | Snowflake, winter, cold
+☃️ Schneemann mit Schnee, Winter | Snowman with snow, winter
+⛄ Schneemann, Winter | Snowman, winter
+🌊 Welle, Meer | Wave, ocean
+💧 Tropfen, Wasser | Droplet, water
+💦 Schweißtropfen, Wasser | Sweat drops, water
+☔ Regenschirm, Regen | Umbrella, rain
+# 🍕 Food
+🍏 Grüner Apfel | Green apple
+🍎 Apfel | Apple
+🍐 Birne | Pear
+🍊 Orange, Mandarine | Orange, tangerine
+🍋 Zitrone | Lemon
+🍌 Banane | Banana
+🍉 Wassermelone | Watermelon
+🍇 Trauben | Grapes
+🍓 Erdbeere | Strawberry
+🫐 Blaubeeren, Heidelbeeren | Blueberries
+🍒 Kirschen | Cherries
+🍑 Pfirsich | Peach
+🥭 Mango | Mango
+🍍 Ananas | Pineapple
+🥥 Kokosnuss | Coconut
+🥝 Kiwi | Kiwi
+🍅 Tomate | Tomato
+🍆 Aubergine | Eggplant
+🥑 Avocado | Avocado
+🥦 Brokkoli | Broccoli
+🥕 Karotte, Möhre | Carrot
+🌽 Mais | Corn
+🌶️ Chili, scharf | Chili, spicy
+🥔 Kartoffel | Potato
+🧄 Knoblauch | Garlic
+🧅 Zwiebel | Onion
+🥜 Erdnüsse | Peanuts
+🍞 Brot, Toast | Bread
+🥐 Croissant, Frühstück | Croissant, breakfast
+🥨 Brezel | Pretzel
+🧀 Käse | Cheese
+🥚 Ei, Osterei, Ostern | Egg, easter
+🍳 Spiegelei, kochen, Frühstück | Fried egg, cooking, breakfast
+🥓 Speck, Bacon | Bacon
+🥩 Steak, Fleisch, Grillen | Steak, meat, bbq
+🍗 Hähnchenkeule | Chicken leg
+🍖 Fleisch am Knochen | Meat on bone
+🌭 Hotdog, Würstchen | Hot dog
+🍔 Burger, Hamburger | Burger
+🍟 Pommes | Fries
+🍕 Pizza | Pizza
+🥪 Sandwich | Sandwich
+🌮 Taco | Taco
+🌯 Burrito, Wrap, Döner | Burrito, wrap
+🥗 Salat | Salad
+🍝 Spaghetti, Nudeln, Pasta | Spaghetti, pasta
+🍜 Ramen, Nudelsuppe | Ramen, noodles
+🍣 Sushi | Sushi
+🍚 Reis | Rice
+🍿 Popcorn, Kino, Film | Popcorn, movie
+🍦 Softeis, Eis | Soft ice cream
+🍨 Eisbecher, Eis | Ice cream
+🍩 Donut | Doughnut
+🍪 Keks, Cookie | Cookie
+🎂 Geburtstagstorte, Geburtstag, Kuchen | Birthday cake
+🍰 Kuchen, Torte | Cake
+🧁 Cupcake, Muffin | Cupcake
+🍫 Schokolade | Chocolate
+🍬 Bonbon, Süßigkeit | Candy, sweet
+🍭 Lutscher, Lolli | Lollipop
+🍯 Honig | Honey
+☕ Kaffee, Tee, Morgen | Coffee, tea, morning
+🍵 Grüner Tee, Tee | Green tea
+🧃 Saft, Trinkpäckchen | Juice box
+🥤 Becher, Cola, Limo | Soft drink, soda
+🧋 Bubble Tea | Bubble tea
+🍺 Bier | Beer
+🍻 Prost, Bier, anstoßen | Cheers, beers
+🥂 Sekt, anstoßen, Silvester | Clinking glasses, new year
+🍷 Wein | Wine
+🥃 Whisky, Whiskey | Whisky
+🍸 Cocktail | Cocktail
+🍹 Tropendrink, Urlaub | Tropical drink, holiday
+🍾 Sektflasche, feiern, Silvester | Champagne, celebrate, new year
+🧊 Eiswürfel, kalt | Ice cube, cold
+🍽️ Teller, Besteck, essen | Plate, eat, dinner
+🍴 Besteck, essen | Fork and knife, eat
+# 🎮 Gaming
+🎮 Controller, Gaming, Game, zocken, Spiel | Game controller, gaming, play
+🕹️ Joystick, Retro, Arcade | Joystick, retro, arcade
+🎯 Zielscheibe, Ziel, Dart, Aim | Target, goal, darts, aim
+🎲 Würfel, Zufall, Brettspiel | Dice, random, board game
+🧩 Puzzle, Rätsel | Puzzle
+♟️ Schach | Chess
+🃏 Joker, Karten | Joker, cards
+🎰 Spielautomat, Glücksspiel, Slots | Slot machine
+🏆 Pokal, Sieg, Gewinner, Turnier | Trophy, win, tournament
+🥇 Goldmedaille, Platz 1, Gewinner | Gold medal, first
+🥈 Silbermedaille, Platz 2 | Silver medal, second
+🥉 Bronzemedaille, Platz 3 | Bronze medal, third
+🏅 Medaille | Medal
+🎖️ Orden, Auszeichnung | Military medal
+👑 Krone, König, Königin | Crown, king, queen
+⚔️ Schwerter, Kampf, PvP, Duell | Swords, fight, pvp, duel
+🗡️ Dolch, Schwert | Dagger, sword
+🛡️ Schild, Schutz, Tank | Shield, protection, tank
+🏹 Bogen, Pfeil | Bow and arrow
+🔫 Wasserpistole, Shooter | Water pistol, shooter
+💣 Bombe | Bomb
+🧨 Böller, Silvester | Firecracker, new year
+🪓 Axt | Axe
+⛏️ Spitzhacke, Minecraft, Mining | Pickaxe, minecraft, mining
+🔮 Kristallkugel, Magie | Crystal ball, magic
+🪄 Zauberstab, Magie | Magic wand
+🏰 Burg, Schloss | Castle
+🗝️ Alter Schlüssel | Old key
+🪙 Münze, Coins | Coin
+💎 Diamant, Edelstein | Gem, diamond
+🧪 Reagenzglas, Trank, Test | Test tube, potion, test
+💰 Geldsack, Loot | Money bag, loot
+📦 Paket, Kiste, Unboxing, Loot | Package, box, unboxing
+🎁 Geschenk, Verlosung, Giveaway | Gift, giveaway
+🎉 Konfetti, Party, feiern | Party popper, celebrate
+🎊 Konfettikugel, Party | Confetti ball, party
+🎈 Luftballon, Geburtstag | Balloon, birthday
+🎆 Feuerwerk, Silvester | Fireworks, new year
+🎇 Wunderkerze, Silvester | Sparkler, new year
+🎄 Weihnachtsbaum, Weihnachten | Christmas tree
+⚽ Fußball | Football, soccer
+🏀 Basketball | Basketball
+🏈 American Football | American football
+⚾ Baseball | Baseball
+🎾 Tennis | Tennis
+🏐 Volleyball | Volleyball
+🏓 Tischtennis | Table tennis
+🏸 Badminton | Badminton
+🏒 Eishockey | Ice hockey
+🥊 Boxen, Kampf | Boxing, fight
+🥋 Kampfsport, Karate, Judo | Martial arts, karate
+🎳 Bowling | Bowling
+⛳ Golf | Golf
+🎣 Angeln | Fishing
+🛹 Skateboard | Skateboard
+🎿 Ski, Winter | Ski, winter
+🏂 Snowboard, Winter | Snowboard, winter
+🏋️ Gewichtheben, Training, Fitness | Weight lifting, gym
+🚴 Fahrrad fahren | Cycling
+🏊 Schwimmen | Swimming
+🏁 Zielflagge, Rennen, Racing | Chequered flag, racing
+🎪 Zirkus | Circus
+🎭 Theater, Rollenspiel, RP | Theatre, roleplay, rp
+# 🎬 Stream
+🔴 Roter Kreis, live, REC | Red circle, live, rec
+📡 Satellitenschüssel, senden, live | Satellite antenna, broadcast
+📺 Fernseher, TV | TV
+🎥 Filmkamera, Video | Movie camera, video
+📹 Videokamera, Video | Video camera
+📷 Kamera, Foto | Camera, photo
+📸 Kamera mit Blitz, Foto | Camera flash, photo
+🎬 Filmklappe, Film | Clapper board, movie
+🎞️ Filmstreifen | Film frames
+🎙️ Studiomikrofon, Podcast, Talk | Studio microphone, podcast
+🎤 Mikrofon, Karaoke, singen | Microphone, karaoke, sing
+🎧 Kopfhörer, Musik | Headphones, music
+🎵 Note, Musik | Music note
+🎶 Noten, Musik | Music notes
+🎸 Gitarre | Guitar
+🎹 Klavier, Keyboard | Piano, keyboard
+🥁 Schlagzeug, Trommel | Drum
+🎷 Saxofon | Saxophone
+🎺 Trompete | Trumpet
+🎻 Geige | Violin
+🎨 Malen, Kunst, Farbe | Palette, art, paint
+🔊 Laut, Lautsprecher, Ton | Loud speaker, sound
+🔇 Stumm, Ton aus | Muted
+📢 Durchsage, Ankündigung | Loudspeaker, announcement
+📣 Megafon, Ankündigung | Megaphone, announcement
+🔔 Glocke, Benachrichtigung, folgen | Bell, notification, follow
+🔕 Glocke aus | Bell off
+💬 Sprechblase, Chat, Just Chatting | Speech bubble, chat
+💭 Gedankenblase | Thought bubble
+🖥️ Desktop, PC, Computer | Desktop, computer
+💻 Laptop, Computer | Laptop, computer
+⌨️ Tastatur | Keyboard
+🖱️ Computermaus, Maus | Computer mouse
+📱 Handy, Smartphone, Hochkant | Phone, mobile, vertical
+🔋 Akku, Batterie | Battery
+🔌 Stecker, Strom | Plug, power
+💾 Diskette, speichern | Floppy disk, save
+💿 CD | CD
+⚙️ Zahnrad, Einstellungen, Technik | Gear, settings, tech
+🔧 Schraubenschlüssel, reparieren, Technik | Wrench, fix, tech
+🔨 Hammer, bauen | Hammer, build
+🛠️ Werkzeug, bauen, Setup | Tools, build, setup
+🧰 Werkzeugkasten | Toolbox
+🏗️ Baustelle, bauen, Building | Construction, building
+🧱 Ziegel, bauen, Mauer | Brick, build
+💡 Glühbirne, Idee, Tipp | Light bulb, idea, tip
+🔦 Taschenlampe, Horror | Flashlight, horror
+🕯️ Kerze | Candle
+📅 Kalender, Termin | Calendar, date
+⏰ Wecker, Zeit, früh | Alarm clock, time
+⏳ Sanduhr, warten, Countdown | Hourglass, wait, countdown
+⏱️ Stoppuhr, Speedrun | Stopwatch, speedrun
+📌 Pinnnadel, angeheftet | Pushpin, pinned
+📍 Ort, IRL | Location, irl
+📝 Notiz, schreiben | Memo, write
+📚 Bücher, lernen, lesen | Books, study, read
+📖 Buch, Story, lesen | Open book, story, read
+📰 Zeitung, News | Newspaper, news
+📈 Kurve hoch, steigend | Chart up, rising
+📉 Kurve runter, fallend | Chart down, falling
+🔍 Lupe, suchen | Magnifier, search
+🔒 Schloss, gesperrt | Lock, locked
+🔓 Offen, entsperrt | Unlocked
+🔑 Schlüssel, Key | Key
+🔗 Link, Kette | Link, chain
+✉️ Brief, Mail | Envelope, mail
+💵 Geldscheine, Dollar | Dollar bills, money
+💸 Geld fliegt, ausgeben, Spende | Flying money, donation
+🛒 Einkaufswagen, Shop | Shopping cart, shop
+👕 T-Shirt, Merch | T-shirt, merch
+🗑️ Mülleimer, Müll | Trash
+💊 Pille, Medizin | Pill, medicine
+💉 Spritze | Syringe
+🛏️ Bett, schlafen | Bed, sleep
+🚿 Dusche | Shower
+🧹 Besen, putzen | Broom, clean
+# 🚀 Travel
+🚀 Rakete, Weltraum, Start | Rocket, space, launch
+🛸 Ufo, Alien | UFO, alien
+🛰️ Satellit | Satellite
+✈️ Flugzeug, Reise | Airplane, travel
+🚁 Hubschrauber | Helicopter
+🚗 Auto | Car
+🏎️ Rennwagen, Formel 1, Racing | Racing car, formula 1
+🚙 Geländewagen, SUV | SUV
+🚕 Taxi | Taxi
+🚌 Bus | Bus
+🚓 Polizeiauto, Polizei | Police car
+🚑 Krankenwagen | Ambulance
+🚒 Feuerwehrauto, Feuerwehr | Fire engine
+🚚 Lieferwagen, LKW | Delivery truck
+🚛 Sattelzug, LKW, Truck Simulator | Truck, truck simulator
+🚜 Traktor, Farming Simulator, Landwirtschaft | Tractor, farming simulator
+🏍️ Motorrad | Motorcycle
+🛵 Roller | Scooter
+🚲 Fahrrad | Bicycle
+🚂 Dampflok, Zug | Steam train
+🚆 Zug, Bahn | Train
+🚧 Baustelle, Absperrung, WIP | Construction, wip
+🚨 Sirene, Alarm, Achtung | Siren, alarm
+🚦 Ampel | Traffic light
+⛽ Tankstelle | Fuel pump
+⚓ Anker | Anchor
+⛵ Segelboot | Sailboat
+🚢 Schiff | Ship
+🗺️ Weltkarte, Karte, Map | World map, map
+🧭 Kompass, Abenteuer | Compass, adventure
+🏔️ Berg mit Schnee | Snowy mountain
+🌋 Vulkan | Volcano
+🏕️ Camping, Zelt | Camping, tent
+🏖️ Strand, Urlaub | Beach, holiday
+🏜️ Wüste | Desert
+🏝️ Insel, Urlaub | Island, holiday
+🏠 Haus, Zuhause | House, home
+🏡 Haus mit Garten | House with garden
+🏢 Büro | Office
+🏭 Fabrik | Factory
+🏥 Krankenhaus | Hospital
+🏫 Schule | School
+🏟️ Stadion | Stadium
+🗼 Turm | Tower
+🗽 Freiheitsstatue, USA | Statue of Liberty, usa
+🌃 Nacht, Stadt bei Nacht | Night, city at night
+🌆 Stadt am Abend | Cityscape at dusk
+🌅 Sonnenaufgang, guten Morgen | Sunrise, good morning
+🎡 Riesenrad | Ferris wheel
+🎢 Achterbahn | Roller coaster
+🎠 Karussell | Carousel
+# ❤️ Symbols
+❤️ Herz, Liebe, rot | Heart, love, red
+🧡 Oranges Herz | Orange heart
+💛 Gelbes Herz | Yellow heart
+💚 Grünes Herz, Kick | Green heart, kick
+💙 Blaues Herz | Blue heart
+💜 Lila Herz, Twitch | Purple heart, twitch
+🖤 Schwarzes Herz | Black heart
+🤍 Weißes Herz | White heart
+🤎 Braunes Herz | Brown heart
+💔 Gebrochenes Herz | Broken heart
+❤️‍🔥 Brennendes Herz | Heart on fire
+💕 Zwei Herzen, Liebe | Two hearts, love
+💖 Funkelndes Herz | Sparkling heart
+💗 Wachsendes Herz | Growing heart
+💘 Herz mit Pfeil | Heart with arrow
+💯 Hundert, 100, perfekt | Hundred, 100, perfect
+💢 Wut | Anger
+💤 Schlafen, zzz | Zzz, sleep
+✅ Haken, fertig, erledigt, ja | Check mark, done, yes
+☑️ Kästchen mit Haken | Check box
+✔️ Häkchen, ok | Check, ok
+❌ Kreuz, nein, falsch | Cross, no, wrong
+⛔ Zutritt verboten, stopp | No entry, stop
+🚫 Verboten | Prohibited
+🔞 Ab 18, Erwachsene, 18+ | Over 18, adults, 18+
+⚠️ Warnung, Achtung | Warning, attention
+❗ Ausrufezeichen, wichtig | Exclamation mark, important
+❓ Fragezeichen, Frage, Quiz | Question mark, quiz
+‼️ Doppeltes Ausrufezeichen, wichtig | Double exclamation mark
+⁉️ Ausrufe- und Fragezeichen | Exclamation question mark
+🆕 Neu, new | New
+🆓 Gratis, kostenlos, free | Free
+🆙 Up, Level up | Up, level up
+🆒 Cool | Cool
+🆗 OK | OK
+🆚 VS, gegen, Versus | VS, versus
+🔝 Top, oben | Top
+🔜 Bald, soon | Soon
+🔁 Wiederholen, Replay | Repeat, replay
+🔄 Neu laden, Reset | Reload, reset
+▶️ Play, Start | Play, start
+⏸️ Pause | Pause
+⏹️ Stopp | Stop
+⏩ Vorspulen, schnell | Fast forward
+⏪ Zurückspulen | Rewind
+➡️ Pfeil rechts | Arrow right
+⬅️ Pfeil links | Arrow left
+⬆️ Pfeil hoch | Arrow up
+⬇️ Pfeil runter | Arrow down
+➕ Plus | Plus
+➖ Minus | Minus
+♾️ Unendlich, endlos | Infinity, endless
+♻️ Recycling | Recycle
+🌐 Weltkugel, Internet, Sprache | Globe, internet, language
+🔰 Anfänger, First Playthrough | Beginner, first playthrough
+💠 Diamant mit Punkt | Diamond with dot
+0️⃣ Null, 0 | Zero, 0
+1️⃣ Eins, 1 | One, 1
+2️⃣ Zwei, 2 | Two, 2
+3️⃣ Drei, 3 | Three, 3
+4️⃣ Vier, 4 | Four, 4
+5️⃣ Fünf, 5 | Five, 5
+6️⃣ Sechs, 6 | Six, 6
+7️⃣ Sieben, 7 | Seven, 7
+8️⃣ Acht, 8 | Eight, 8
+9️⃣ Neun, 9 | Nine, 9
+🔟 Zehn, 10 | Ten, 10
+🟥 Rotes Quadrat | Red square
+🟧 Oranges Quadrat | Orange square
+🟨 Gelbes Quadrat | Yellow square
+🟩 Grünes Quadrat | Green square
+🟦 Blaues Quadrat | Blue square
+🟪 Lila Quadrat | Purple square
+⬛ Schwarzes Quadrat | Black square
+⬜ Weißes Quadrat | White square
+🟠 Oranger Kreis | Orange circle
+🟡 Gelber Kreis | Yellow circle
+🟢 Grüner Kreis, online | Green circle, online
+🔵 Blauer Kreis | Blue circle
+🟣 Lila Kreis | Purple circle
+⚫ Schwarzer Kreis | Black circle
+⚪ Weißer Kreis | White circle
+🔶 Orange Raute | Orange diamond
+🔷 Blaue Raute | Blue diamond
+☯️ Yin und Yang | Yin yang
+☮️ Friedenszeichen | Peace symbol
+☢️ Radioaktiv, Fallout | Radioactive, fallout
+☣️ Biogefahr, Resident Evil | Biohazard, resident evil
+⚜️ Lilie | Fleur-de-lis
+🔱 Dreizack | Trident
+🏴‍☠️ Piratenflagge, Pirat | Pirate flag
+🚩 Rote Flagge, Red Flag | Red flag
+🏳️ Weiße Flagge, aufgeben | White flag, surrender
+🏳️‍🌈 Regenbogenflagge, Pride | Rainbow flag, pride
+🏴 Schwarze Flagge | Black flag
+🇩🇪 Deutschland, DE, deutsch, Flagge | Germany, DE, german, flag
+🇦🇹 Österreich, AT, Flagge | Austria, AT, flag
+🇨🇭 Schweiz, CH, Flagge | Switzerland, CH, flag
+🇬🇧 Großbritannien, GB, englisch, Flagge | United Kingdom, GB, english, flag
+🇺🇸 USA, US, englisch, Flagge | USA, US, english, flag
+🇪🇺 Europa, EU, Flagge | Europe, EU, flag

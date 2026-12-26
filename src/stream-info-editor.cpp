@@ -11,6 +11,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include "stream-info-editor.hpp"
 #include "accounts.hpp"
 #include "chat-hub.hpp"
+#include "emoji-picker.hpp"
 #include "net-http.hpp"
 #include "streamerbot.hpp"
 
@@ -287,6 +288,7 @@ public:
 		auto *titleRow = new QHBoxLayout();
 		title = new QLineEdit(form);
 		title->setClearButtonEnabled(true);
+		AddEmojiPicker(title);
 		counter = new QLabel(form);
 		counter->setMinimumWidth(counter->fontMetrics().horizontalAdvance(QStringLiteral("000 / 000")));
 		counter->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -354,6 +356,7 @@ public:
 			ownTitles[p] = new QLineEdit(platformBox);
 			ownTitles[p]->setClearButtonEnabled(true);
 			ownTitles[p]->setPlaceholderText(T("Info.OwnTitle"));
+			AddEmojiPicker(ownTitles[p]);
 			if (Limit(p) > 0)
 				ownTitles[p]->setMaxLength(Limit(p));
 			grid->addWidget(ticks[p], i, 0);
