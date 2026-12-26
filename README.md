@@ -112,7 +112,7 @@ The OBS 33.0.3 sources, obs-deps and Qt6 are downloaded automatically (see `buil
 The installer is built with [Inno Setup 6](https://jrsoftware.org/isinfo.php) from `installer/dragoncast.iss`; it lands in `release/`:
 
 ```
-ISCC.exe /DVersion=1.4.0 installer\dragoncast.iss
+ISCC.exe /DVersion=1.5.0 installer\dragoncast.iss
 ```
 
 ## Use of AI
