@@ -5,39 +5,44 @@ using System.Net;
 using System.Text;
 
 // DragonCast Stream-Info
-// Sets stream title and category on Twitch, Kick and YouTube at once, with the
-// accounts signed in to Streamer.bot. The DragonCast "Stream Info" dock in OBS
+// Sets stream title and category on Twitch, Kick and YouTube at once, and the
+// visibility of a YouTube stream, with the accounts signed in to Streamer.bot. The DragonCast "Stream Info" dock in OBS
 // starts this action over the WebSocket server (DoAction) and passes:
 //   dcRequestId                     id that comes back with the result
 //   dcMode                          empty: change title and category,
 //                                   "search": look up Twitch categories,
 //                                   "version": tell DragonCast which version this is
+//                                   and which YouTube broadcast is known
 //   dcTitle, dcCategory             title and category for every platform
 //   dcTwitch, dcKick, dcYouTube     "true" for each platform to change
 //   dcTitleTwitch/Kick/YouTube      own title for one platform (empty: dcTitle)
 //   dcCategoryTwitch/Kick           own category for one platform (empty: dcCategory)
 //   dcYouTubeCategory               YouTube category name, e.g. "Gaming" (empty: unchanged)
+//   dcYouTubePrivacy                "public", "unlisted" or "private" (empty: unchanged)
+//   dcYouTubeId                     YouTube broadcast to change (empty: the latest one)
 //   dcCategoryIdTwitch              Twitch category id from a search (empty: by name)
 //   dcQuery                         search text for "search"
 // An empty title or category leaves that value unchanged.
 // The result goes back to DragonCast as a WebSocket broadcast (General.Custom):
 //   {"dragoncast":"streaminfo-result","requestId":"...","results":{"twitch":{...},...}}
-// with "title" and "category" each "ok", "failed", "notfound", "nobroadcast" or
+// with "title", "category" and "privacy" each "ok", "failed", "notfound", "nobroadcast" or
 // "skipped", and "error" holding Streamer.bot's message when something threw.
 // "search" answers {"dragoncast":"category-search","requestId":"...","results":[{"id","name","boxArt"}],"error":""}
 // through Twitch's category search, with the Twitch account signed in to Streamer.bot.
-// "version" answers {"dragoncast":"streaminfo-version","requestId":"...","version":2}.
+// "version" answers {"dragoncast":"streaminfo-version","requestId":"...","version":3,
+// "youtube":{"id","title","categoryId","privacy","status"}} (youtube empty: no broadcast known).
 //
 // Part of DragonCast (GPL v2 or later) - https://github.com/RedDragonNode/dragoncast
 public class CPHInline
 {
     // DragonCast asks for this and offers a new import when it is older
-    const int Version = 2;
+    const int Version = 3;
 
     class Outcome
     {
         public string Title = "skipped";
         public string Category = "skipped";
+        public string Privacy = "skipped";
         public string Name = "";
         public string Error = "";
     }
@@ -48,7 +53,7 @@ public class CPHInline
         string mode = Arg("dcMode").Trim().ToLowerInvariant();
         if (mode == "version") {
             CPH.WebsocketBroadcastJson("{\"dragoncast\":\"streaminfo-version\",\"requestId\":" + Quote(requestId) +
-                                       ",\"version\":" + Version + "}");
+                                       ",\"version\":" + Version + ",\"youtube\":" + Broadcast() + "}");
             return true;
         }
         if (mode == "search") {
@@ -66,7 +71,9 @@ public class CPHInline
         if (Flag("dcKick"))
             results.Add(Json("kick", Kick(Pick("dcTitleKick", title), Pick("dcCategoryKick", category))));
         if (Flag("dcYouTube"))
-            results.Add(Json("youtube", YouTube(Pick("dcTitleYouTube", title), Arg("dcYouTubeCategory").Trim())));
+            results.Add(Json("youtube", YouTube(Pick("dcTitleYouTube", title), Arg("dcYouTubeCategory").Trim(),
+                                                Arg("dcYouTubePrivacy").Trim().ToLowerInvariant(),
+                                                Arg("dcYouTubeId").Trim())));
 
         CPH.WebsocketBroadcastJson("{\"dragoncast\":\"streaminfo-result\",\"requestId\":" + Quote(requestId) +
                                    ",\"results\":{" + string.Join(",", results) + "}}");
@@ -114,29 +121,56 @@ public class CPHInline
         return o;
     }
 
-    Outcome YouTube(string title, string category)
+    Outcome YouTube(string title, string category, string privacy, string id)
     {
         var o = new Outcome();
+        if (privacy != "public" && privacy != "unlisted" && privacy != "private")
+            privacy = "";
         try {
-            if (title.Length == 0 && category.Length == 0)
+            if (title.Length == 0 && category.Length == 0 && privacy.Length == 0)
                 return o;
             // YouTube titles belong to a broadcast: the live or next scheduled one
-            var broadcast = CPH.YouTubeGetLatestMonitoredBroadcast();
-            if (broadcast == null || string.IsNullOrEmpty(broadcast.Id)) {
+            if (id.Length == 0) {
+                var broadcast = CPH.YouTubeGetLatestMonitoredBroadcast();
+                id = broadcast == null ? "" : broadcast.Id ?? "";
+            }
+            if (id.Length == 0) {
                 if (title.Length > 0)
                     o.Title = "nobroadcast";
                 if (category.Length > 0)
                     o.Category = "nobroadcast";
+                if (privacy.Length > 0)
+                    o.Privacy = "nobroadcast";
                 return o;
             }
             if (title.Length > 0)
-                o.Title = CPH.YouTubeSetTitle(title, broadcast.Id) ? "ok" : "failed";
+                o.Title = CPH.YouTubeSetTitle(title, id) ? "ok" : "failed";
             if (category.Length > 0)
-                o.Category = CPH.YouTubeSetCategory(category, broadcast.Id) ? "ok" : "failed";
+                o.Category = CPH.YouTubeSetCategory(category, id) ? "ok" : "failed";
+            // Last, so a stream that becomes public already has its new title
+            if (privacy.Length > 0)
+                o.Privacy = CPH.YouTubeSetPrivacy(privacy, id) ? "ok" : "failed";
         } catch (Exception e) {
             Fail(o, e, title, category);
+            if (privacy.Length > 0 && o.Privacy == "skipped")
+                o.Privacy = "failed";
         }
         return o;
+    }
+
+    // The broadcast Streamer.bot knows about, so DragonCast can show its visibility
+    string Broadcast()
+    {
+        try {
+            var b = CPH.YouTubeGetLatestMonitoredBroadcast();
+            if (b == null || string.IsNullOrEmpty(b.Id))
+                return "{}";
+            return "{\"id\":" + Quote(b.Id) + ",\"title\":" + Quote(b.Title) + ",\"categoryId\":" +
+                   Quote(b.CategoryId) + ",\"privacy\":" + Quote(b.Privacy) + ",\"status\":" + Quote(b.Status) + "}";
+        } catch (Exception e) {
+            CPH.LogInfo("[DragonCast Stream-Info] YouTube broadcast: " + e.GetType().Name + ": " + e.Message);
+            return "{}";
+        }
     }
 
     // Twitch's category search (Helix), with the token Streamer.bot hands to actions
@@ -324,7 +358,7 @@ public class CPHInline
     static string Json(string platform, Outcome o)
     {
         return Quote(platform) + ":{\"title\":" + Quote(o.Title) + ",\"category\":" + Quote(o.Category) +
-               ",\"name\":" + Quote(o.Name) + ",\"error\":" + Quote(o.Error) + "}";
+               ",\"privacy\":" + Quote(o.Privacy) + ",\"name\":" + Quote(o.Name) + ",\"error\":" + Quote(o.Error) + "}";
     }
 
     static string Quote(string s)

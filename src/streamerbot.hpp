@@ -59,6 +59,10 @@ public:
 		QString ownCategory[PlatformCount];
 		/* Twitch category id from a search: sets exactly that one (empty: by name) */
 		QString twitchCategoryId;
+		/* "public", "unlisted" or "private" (empty: unchanged), and the
+		 * broadcast it is for (empty: the latest one) */
+		QString youtubePrivacy;
+		QString youtubeId;
 	};
 	enum ActionState { ActionUnknown, ActionMissing, ActionInstalled };
 	ActionState Action() const { return action; }
@@ -68,6 +72,8 @@ public:
 	static int LatestActionVersion();
 	/* Twitch category search through the action (needs version 2) */
 	bool CanSearch() const;
+	/* Visibility of a YouTube stream through the action (needs version 3) */
+	bool CanSetPrivacy() const;
 	/* Returns the request id of the answer (CategoriesFound), or empty */
 	QString SearchCategories(const QString &query);
 	/* Asks Streamer.bot again whether the action is there */
@@ -78,12 +84,14 @@ public:
 signals:
 	void StatusChanged();
 	void ActionChanged();
-	/* results: platform key ("twitch", "kick", "youtube") -> {title, category, name, error} */
+	/* results: platform key ("twitch", "kick", "youtube") -> {title, category, privacy, name, error} */
 	void InfoChangeResult(const QString &requestId, const QJsonObject &results);
 	void InfoChangeFailed(const QString &requestId, const QString &error);
 	/* results: [{id, name, boxArt}]; error empty, "notwitch" or a message */
 	void CategoriesFound(const QString &requestId, const QString &query, const QJsonArray &results,
 			     const QString &error);
+	/* A YouTube broadcast was reported (new, changed, started); privacy may be empty */
+	void BroadcastReported(const QString &id, const QString &privacy, const QString &status);
 
 private:
 	StreamerBot() = default;
@@ -98,6 +106,8 @@ private:
 	QString Request(const QString &name, QJsonObject body);
 	void MarkSeen(int platform);
 	void OnCustom(const QJsonObject &data);
+	/* Takes over what a YouTube broadcast event says; false without a broadcast id */
+	bool SetBroadcast(const QJsonObject &data);
 	void SetAction(ActionState state);
 	void AskActionVersion();
 	/* DoAction of the DragonCast Stream-Info action; returns the request id */

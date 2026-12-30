@@ -60,6 +60,8 @@ struct StreamInfoEntry {
 	QString title;
 	QString categoryId;
 	QString categoryName;
+	/* YouTube: "public", "unlisted" or "private"; empty: not known */
+	QString privacy;
 };
 
 /* Chat, activity and stream info, all from Streamer.bot: kept here so the

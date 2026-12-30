@@ -32,7 +32,7 @@ static const char *InfoActionName = "DragonCast Stream-Info";
 /* How long the action may take to answer */
 static const int InfoActionTimeoutMs = 20000;
 /* Version of streamerbot/StreamInfoAction.cs (its const Version) */
-static const int InfoActionVersion = 2;
+static const int InfoActionVersion = 3;
 static const int SearchTimeoutMs = 15000;
 
 /* Streamer.bot's name of a platform */
@@ -359,7 +359,8 @@ void StreamerBot::Subscribe()
 			    QStringLiteral("NewSponsor"), QStringLiteral("MemberMileStone"),
 			    QStringLiteral("MembershipGift"), QStringLiteral("NewSubscriber"),
 			    QStringLiteral("BroadcastStarted"), QStringLiteral("BroadcastUpdated"),
-			    QStringLiteral("BroadcastEnded"), QStringLiteral("StatisticsUpdated")}},
+			    QStringLiteral("BroadcastEnded"), QStringLiteral("BroadcastMonitoringStarted"),
+			    QStringLiteral("StatisticsUpdated")}},
 		{QStringLiteral("Kick"),
 		 QJsonArray{QStringLiteral("ChatMessage"), QStringLiteral("Follow"), QStringLiteral("Subscription"),
 			    QStringLiteral("Resubscription"), QStringLiteral("GiftSubscription"),
@@ -600,22 +601,31 @@ void StreamerBot::OnEvent(const QString &source, const QString &type, const QJso
 				e.viewers = (int)viewers;
 				e.live = true;
 			});
-	} else if (type == QLatin1String("StreamOnline") || type == QLatin1String("BroadcastStarted")) {
-		const QString title = Text(data, {QStringLiteral("title"), QStringLiteral("broadcast.title")});
+	} else if (p == PlatformYouTube && type.startsWith(QLatin1String("Broadcast"))) {
+		if (type == QLatin1String("BroadcastStarted")) {
+			info[p].live = true;
+		} else if (type == QLatin1String("BroadcastEnded")) {
+			info[p].live = false;
+			info[p].viewers = -1;
+		}
+		understood = SetBroadcast(data);
+		if (!understood)
+			hub->NotifyInfo();
+	} else if (type == QLatin1String("StreamOnline")) {
+		const QString title = Text(data, {QStringLiteral("title")});
 		setInfo([title](StreamInfoEntry &e) {
 			e.live = true;
 			if (!title.isEmpty())
 				e.title = title;
 		});
-	} else if (type == QLatin1String("StreamOffline") || type == QLatin1String("BroadcastEnded")) {
+	} else if (type == QLatin1String("StreamOffline")) {
 		setInfo([](StreamInfoEntry &e) {
 			e.live = false;
 			e.viewers = -1;
 		});
-	} else if (type == QLatin1String("StreamUpdate") || type == QLatin1String("ChannelUpdate") ||
-		   type == QLatin1String("BroadcastUpdated")) {
-		const QString title = Text(data, {QStringLiteral("status"), QStringLiteral("title"),
-						  QStringLiteral("streamTitle"), QStringLiteral("broadcast.title")});
+	} else if (type == QLatin1String("StreamUpdate") || type == QLatin1String("ChannelUpdate")) {
+		const QString title =
+			Text(data, {QStringLiteral("status"), QStringLiteral("title"), QStringLiteral("streamTitle")});
 		const QString category = Text(data, {QStringLiteral("game.name"), QStringLiteral("category.name"),
 						     QStringLiteral("categoryName"), QStringLiteral("category")});
 		understood = !title.isEmpty() || !category.isEmpty();
@@ -636,7 +646,68 @@ void StreamerBot::OnEvent(const QString &source, const QString &type, const QJso
 	}
 }
 
-/* ---- Title and category through the DragonCast Stream-Info action ---- */
+/* The names Streamer.bot sets YouTube categories by; events carry the number only */
+static QString YouTubeCategoryName(const QString &id)
+{
+	static const QHash<QString, QString> names = {
+		{QStringLiteral("1"), QStringLiteral("Film & Animation")},
+		{QStringLiteral("2"), QStringLiteral("Autos & Vehicles")},
+		{QStringLiteral("10"), QStringLiteral("Music")},
+		{QStringLiteral("15"), QStringLiteral("Pets & Animals")},
+		{QStringLiteral("17"), QStringLiteral("Sports")},
+		{QStringLiteral("19"), QStringLiteral("Travel & Events")},
+		{QStringLiteral("20"), QStringLiteral("Gaming")},
+		{QStringLiteral("22"), QStringLiteral("People & Blogs")},
+		{QStringLiteral("23"), QStringLiteral("Comedy")},
+		{QStringLiteral("24"), QStringLiteral("Entertainment")},
+		{QStringLiteral("25"), QStringLiteral("News & Politics")},
+		{QStringLiteral("26"), QStringLiteral("Howto & Style")},
+		{QStringLiteral("27"), QStringLiteral("Education")},
+		{QStringLiteral("28"), QStringLiteral("Science & Technology")},
+		{QStringLiteral("29"), QStringLiteral("Nonprofits & Activism")},
+	};
+	return names.value(id);
+}
+
+bool StreamerBot::SetBroadcast(const QJsonObject &data)
+{
+	/* The fields directly, or inside "broadcast", depending on the version */
+	const QJsonValue inner = data.value(QStringLiteral("broadcast"));
+	const QJsonObject b = inner.isObject() ? inner.toObject() : data;
+	const QString id = b.value(QStringLiteral("id")).toString();
+	if (id.isEmpty())
+		return false;
+	StreamInfoEntry &e = info[PlatformYouTube];
+	if (e.key != id) {
+		e.title.clear();
+		e.categoryName.clear();
+		e.privacy.clear();
+	}
+	e.key = id;
+	const QString title = b.value(QStringLiteral("title")).toString();
+	const QString category = YouTubeCategoryName(b.value(QStringLiteral("categoryId")).toString());
+	const QString privacy = b.value(QStringLiteral("privacy")).toString().toLower();
+	const QString state = b.value(QStringLiteral("status")).toString();
+	if (!title.isEmpty())
+		e.title = title;
+	if (!category.isEmpty())
+		e.categoryName = category;
+	if (!privacy.isEmpty())
+		e.privacy = privacy;
+	if (state == QLatin1String("live")) {
+		e.live = true;
+	} else if (state == QLatin1String("complete")) {
+		/* Over: its visibility no longer matters for the next stream */
+		e.live = false;
+		e.viewers = -1;
+		e.privacy.clear();
+	}
+	ChatHub::Instance()->NotifyInfo();
+	emit BroadcastReported(id, privacy, state);
+	return true;
+}
+
+/* ---- Title, category and visibility through the DragonCast Stream-Info action ---- */
 
 void StreamerBot::SetAction(ActionState state)
 {
@@ -660,6 +731,11 @@ int StreamerBot::LatestActionVersion()
 bool StreamerBot::CanSearch() const
 {
 	return ready && action == ActionInstalled && actionVersion >= 2 && Covers(PlatformTwitch);
+}
+
+bool StreamerBot::CanSetPrivacy() const
+{
+	return ready && action == ActionInstalled && actionVersion >= 3 && Covers(PlatformYouTube);
 }
 
 QString StreamerBot::CallAction(QJsonObject args)
@@ -708,7 +784,9 @@ QString StreamerBot::ChangeInfo(const InfoChange &change)
 		return QString();
 	QJsonObject args{{QStringLiteral("dcTitle"), change.title.trimmed()},
 			 {QStringLiteral("dcCategory"), change.category.trimmed()},
-			 {QStringLiteral("dcYouTubeCategory"), change.youtubeCategory.trimmed()}};
+			 {QStringLiteral("dcYouTubeCategory"), change.youtubeCategory.trimmed()},
+			 {QStringLiteral("dcYouTubePrivacy"), change.youtubePrivacy},
+			 {QStringLiteral("dcYouTubeId"), change.youtubeId}};
 	static const char *names[PlatformCount] = {"Twitch", "YouTube", "Kick"};
 	for (int p = 0; p < PlatformCount; p++) {
 		const QString name = QString::fromLatin1(names[p]);
@@ -748,6 +826,8 @@ void StreamerBot::OnCustom(const QJsonObject &data)
 		obs_log(LOG_INFO, "Streamer.bot action \"%s\" version %d (latest %d)", InfoActionName, actionVersion,
 			InfoActionVersion);
 		emit ActionChanged();
+		/* From version 3 on: the YouTube stream that was there before we connected */
+		SetBroadcast(o.value(QStringLiteral("youtube")).toObject());
 		return;
 	}
 	if (kind == QLatin1String("category-search")) {
@@ -782,13 +862,20 @@ void StreamerBot::OnCustom(const QJsonObject &data)
 							       : change.ownCategory[p].trimmed();
 		}
 	}
+	const QString privacy =
+		results.value(PlatformKey(PlatformYouTube)).toObject().value(QStringLiteral("privacy")).toString();
+	StreamInfoEntry &youtube = info[PlatformYouTube];
+	if (privacy == QLatin1String("ok") && (change.youtubeId.isEmpty() || change.youtubeId == youtube.key))
+		youtube.privacy = change.youtubePrivacy;
+
 	/* Statuses only, never the title itself */
 	QStringList summary;
 	for (auto it = results.begin(); it != results.end(); ++it) {
 		const QJsonObject r = it.value().toObject();
-		summary << QStringLiteral("%1 title=%2 category=%3%4")
+		summary << QStringLiteral("%1 title=%2 category=%3 privacy=%4%5")
 				   .arg(it.key(), r.value(QStringLiteral("title")).toString(),
 					r.value(QStringLiteral("category")).toString(),
+					r.value(QStringLiteral("privacy")).toString(QStringLiteral("skipped")),
 					r.value(QStringLiteral("error")).toString().isEmpty()
 						? QString()
 						: QStringLiteral(" (error)"));

@@ -242,6 +242,12 @@ public:
 			parts << QStringLiteral("<b>%1</b>").arg(Esc(e.title));
 		if (!e.categoryName.isEmpty())
 			parts << Esc(e.categoryName);
+		const QString privacy = PrivacyName(e.privacy);
+		if (!privacy.isEmpty())
+			parts << (e.privacy == QLatin1String("private")
+					  ? QStringLiteral("<span style=\"color:#ffc040\">%1</span>")
+						    .arg(Esc(T("Info.PrivacyNow").arg(privacy)))
+					  : Esc(T("Info.PrivacyNow").arg(privacy)));
 		details->setText(
 			parts.isEmpty()
 				? QStringLiteral("<span style=\"color:#888\">%1</span>").arg(Esc(T("Sb.InfoWaiting")))

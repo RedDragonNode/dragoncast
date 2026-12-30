@@ -48,6 +48,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QTimer>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWheelEvent>
 
 #include <algorithm>
 
@@ -61,10 +62,35 @@ static QString Esc(const QString &text)
 	return text.toHtmlEscaped();
 }
 
+static const char *Privacies[] = {"public", "unlisted", "private"};
+
+QString PrivacyName(const QString &privacy)
+{
+	if (privacy == QLatin1String("public"))
+		return T("Info.PrivacyPublic");
+	if (privacy == QLatin1String("unlisted"))
+		return T("Info.PrivacyUnlisted");
+	if (privacy == QLatin1String("private"))
+		return T("Info.PrivacyPrivate");
+	return QString();
+}
+
+/* Decides who sees a stream: scrolling the dock must not change it by accident */
+class SteadyComboBox : public QComboBox {
+public:
+	using QComboBox::QComboBox;
+
+protected:
+	void wheelEvent(QWheelEvent *event) override { event->ignore(); }
+};
+
 static const char *PlatformKeys[PlatformCount] = {"twitch", "youtube", "kick"};
 static const int RecentMax = 12;
 static const int SearchDelayMs = 350;
 static const int SuggestionMax = 30;
+/* New YouTube streams: remembered ones, and tries per stream */
+static const int HandledMax = 30;
+static const int AutoPrivacyTries = 3;
 
 /* ---- Saved per OBS profile: favourites, recent categories, presets ---- */
 
@@ -95,6 +121,7 @@ struct InfoPreset {
 	QString title;
 	CategoryEntry category;
 	QString youtubeCategory;
+	QString youtubePrivacy;
 	QString ownTitles[PlatformCount];
 	bool platforms[PlatformCount] = {true, true, true};
 };
@@ -103,6 +130,10 @@ struct InfoStore {
 	QList<CategoryEntry> favourites;
 	QList<CategoryEntry> recent;
 	QList<InfoPreset> presets;
+	/* Visibility every new YouTube stream gets once (empty: left alone), and
+	 * the streams that are done, so a later change by hand stays */
+	QString autoPrivacy;
+	QStringList autoHandled;
 
 	static QString File()
 	{
@@ -138,12 +169,20 @@ struct InfoStore {
 		favourites.clear();
 		recent.clear();
 		presets.clear();
+		autoPrivacy.clear();
+		autoHandled.clear();
 		QFile file(File());
 		if (!file.open(QIODevice::ReadOnly))
 			return;
 		const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
 		favourites = Entries(root.value(QStringLiteral("favourites")).toArray());
 		recent = Entries(root.value(QStringLiteral("recent")).toArray());
+		const QJsonObject newStreams = root.value(QStringLiteral("newYouTubeStreams")).toObject();
+		autoPrivacy = newStreams.value(QStringLiteral("privacy")).toString();
+		if (PrivacyName(autoPrivacy).isEmpty())
+			autoPrivacy.clear();
+		for (const QJsonValue &v : newStreams.value(QStringLiteral("handled")).toArray())
+			autoHandled.append(v.toString());
 		for (const QJsonValue &v : root.value(QStringLiteral("presets")).toArray()) {
 			const QJsonObject o = v.toObject();
 			InfoPreset p;
@@ -153,6 +192,7 @@ struct InfoStore {
 			p.title = o.value(QStringLiteral("title")).toString();
 			p.category = CategoryEntry::From(o.value(QStringLiteral("category")).toObject());
 			p.youtubeCategory = o.value(QStringLiteral("youtubeCategory")).toString();
+			p.youtubePrivacy = o.value(QStringLiteral("youtubePrivacy")).toString();
 			const QJsonObject own = o.value(QStringLiteral("ownTitles")).toObject();
 			const QJsonObject on = o.value(QStringLiteral("platforms")).toObject();
 			for (int i = 0; i < PlatformCount; i++) {
@@ -182,12 +222,17 @@ struct InfoStore {
 						       {QStringLiteral("title"), p.title},
 						       {QStringLiteral("category"), p.category.Json()},
 						       {QStringLiteral("youtubeCategory"), p.youtubeCategory},
+						       {QStringLiteral("youtubePrivacy"), p.youtubePrivacy},
 						       {QStringLiteral("ownTitles"), own},
 						       {QStringLiteral("platforms"), on}});
 		}
-		const QJsonObject root{{QStringLiteral("favourites"), Array(favourites)},
-				       {QStringLiteral("recent"), Array(recent)},
-				       {QStringLiteral("presets"), presetArray}};
+		const QJsonObject root{
+			{QStringLiteral("favourites"), Array(favourites)},
+			{QStringLiteral("recent"), Array(recent)},
+			{QStringLiteral("presets"), presetArray},
+			{QStringLiteral("newYouTubeStreams"),
+			 QJsonObject{{QStringLiteral("privacy"), autoPrivacy},
+				     {QStringLiteral("handled"), QJsonArray::fromStringList(autoHandled)}}}};
 		QSaveFile file(path);
 		if (!file.open(QIODevice::WriteOnly)) {
 			obs_log(LOG_WARNING, "could not save %s", path.toUtf8().constData());
@@ -222,6 +267,11 @@ static QHash<QString, QPixmap> &BoxArts()
 }
 
 /* ---- The editor ---- */
+
+struct AutoRequest {
+	QString broadcast;
+	QString privacy;
+};
 
 class StreamInfoEditor : public QFrame {
 public:
@@ -339,6 +389,25 @@ public:
 			youtubeCategory->addItem(QString::fromUtf8(name), QString::fromUtf8(name));
 		youtubeLabel = new QLabel(T("Info.YouTubeCategory"), form);
 		formLayout->addRow(youtubeLabel, youtubeCategory);
+
+		/* Visibility of the current stream, and of every new one */
+		youtubePrivacy = new SteadyComboBox(form);
+		youtubePrivacy->addItem(T("Info.Unchanged"), QString());
+		autoPrivacy = new SteadyComboBox(form);
+		autoPrivacy->addItem(T("Info.AutoPrivacyOff"), QString());
+		for (const char *privacy : Privacies) {
+			const QString value = QString::fromLatin1(privacy);
+			youtubePrivacy->addItem(PrivacyName(value), value);
+			autoPrivacy->addItem(T("Info.AutoPrivacyAlways").arg(PrivacyName(value)), value);
+		}
+		privacyLabel = new QLabel(T("Info.Privacy"), form);
+		autoPrivacyLabel = new QLabel(T("Info.AutoPrivacy"), form);
+		autoPrivacyNote = new QLabel(T("Info.AutoPrivacyNote"), form);
+		autoPrivacyNote->setWordWrap(true);
+		autoPrivacyNote->setStyleSheet(QStringLiteral("color: #aaa;"));
+		formLayout->addRow(privacyLabel, youtubePrivacy);
+		formLayout->addRow(autoPrivacyLabel, autoPrivacy);
+		formLayout->addRow(QString(), autoPrivacyNote);
 		layout->addWidget(form);
 
 		/* One row per platform: tick and an optional title of its own */
@@ -404,6 +473,8 @@ public:
 		connect(favourite, &QToolButton::clicked, this, [this]() { ToggleFavourite(); });
 		connect(listMenu, &QMenu::aboutToShow, this, [this]() { FillListMenu(); });
 		connect(youtubeCategory, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
+		connect(youtubePrivacy, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
+		connect(autoPrivacy, &QComboBox::activated, this, [this]() { SetAutoPrivacy(); });
 		connect(presetBox, &QComboBox::activated, this, [this](int index) { UsePreset(index); });
 		connect(presetSave, &QPushButton::clicked, this, [this]() { SavePreset(); });
 		connect(presetDelete, &QPushButton::clicked, this, [this]() { DeletePreset(); });
@@ -423,20 +494,27 @@ public:
 		});
 		connect(bot, &StreamerBot::InfoChangeResult, this,
 			[this](const QString &id, const QJsonObject &results) {
+				if (autoRequests.contains(id)) {
+					OnAutoPrivacy(autoRequests.take(id), results);
+					return;
+				}
 				if (id != requestId)
 					return;
 				requestId.clear();
 				ShowResults(results);
 				Remember(results);
+				RememberPrivacy(results);
 				UpdateState();
 			});
 		connect(bot, &StreamerBot::InfoChangeFailed, this, [this](const QString &id, const QString &error) {
+			autoRequests.remove(id);
 			if (id != requestId)
 				return;
 			requestId.clear();
 			result->setText(QStringLiteral("<span style=\"color:#ff6060\">%1</span>").arg(Esc(error)));
 			UpdateState();
 		});
+		connect(bot, &StreamerBot::BroadcastReported, this, &StreamInfoEditor::OnBroadcast);
 		connect(bot, &StreamerBot::CategoriesFound, this,
 			[this](const QString &id, const QString &query, const QJsonArray &found, const QString &error) {
 				if (id != searchId)
@@ -473,6 +551,12 @@ private:
 		return own.isEmpty() ? title->text().trimmed() : own;
 	}
 
+	/* Visibility chosen for the current YouTube stream (empty: unchanged) */
+	QString Privacy() const
+	{
+		return StreamerBot::Instance()->CanSetPrivacy() ? youtubePrivacy->currentData().toString() : QString();
+	}
+
 	/* Action there, but older than the one in this DragonCast */
 	static bool Outdated()
 	{
@@ -504,6 +588,15 @@ private:
 		youtubeLabel->setVisible(Covered(PlatformYouTube));
 		youtubeCategory->setVisible(Covered(PlatformYouTube));
 		youtubeCategory->setEnabled(Ticked(PlatformYouTube));
+		const bool canSetPrivacy = bot->CanSetPrivacy();
+		for (QWidget *w : {(QWidget *)privacyLabel, (QWidget *)youtubePrivacy, (QWidget *)autoPrivacyLabel,
+				   (QWidget *)autoPrivacy})
+			w->setVisible(Covered(PlatformYouTube));
+		youtubePrivacy->setEnabled(Ticked(PlatformYouTube) && canSetPrivacy);
+		autoPrivacy->setEnabled(canSetPrivacy);
+		youtubePrivacy->setToolTip(canSetPrivacy ? T("Info.PrivacyTip") : T("Info.PrivacyOutdated"));
+		autoPrivacy->setToolTip(canSetPrivacy ? T("Info.AutoPrivacyTip") : T("Info.PrivacyOutdated"));
+		autoPrivacyNote->setVisible(Covered(PlatformYouTube) && !store.autoPrivacy.isEmpty());
 		category->setPlaceholderText(bot->CanSearch() ? T("Info.CategorySearchHint") : T("Info.CategoryHint"));
 
 		const QString name = category->text().trimmed();
@@ -532,6 +625,8 @@ private:
 				somethingToDo = true;
 			if (p == PlatformYouTube ? !youtubeCategory->currentData().toString().isEmpty()
 						 : !name.isEmpty())
+				somethingToDo = true;
+			if (p == PlatformYouTube && !Privacy().isEmpty())
 				somethingToDo = true;
 		}
 
@@ -770,12 +865,100 @@ private:
 		store.Save();
 	}
 
+	/* ---- Visibility of new YouTube streams ---- */
+
+	void Handled(const QString &broadcast)
+	{
+		if (broadcast.isEmpty() || store.autoHandled.contains(broadcast))
+			return;
+		store.autoHandled.append(broadcast);
+		while (store.autoHandled.size() > HandledMax)
+			store.autoHandled.removeFirst();
+		store.Save();
+	}
+
+	static QString CurrentBroadcast()
+	{
+		for (const StreamInfoEntry &e : ChatHub::Instance()->Info())
+			if (e.platform == PlatformYouTube)
+				return e.key;
+		return QString();
+	}
+
+	/* Counts from the next new stream on: choosing it must not publish the one waiting now */
+	void SetAutoPrivacy()
+	{
+		store.autoPrivacy = autoPrivacy->currentData().toString();
+		Handled(CurrentBroadcast());
+		store.Save();
+		UpdateState();
+	}
+
+	void OnBroadcast(const QString &broadcast, const QString &privacy, const QString &status)
+	{
+		StreamerBot *bot = StreamerBot::Instance();
+		if (store.autoPrivacy.isEmpty() || privacy.isEmpty() || status == QLatin1String("complete") ||
+		    store.autoHandled.contains(broadcast) || !bot->CanSetPrivacy())
+			return;
+		if (privacy == store.autoPrivacy) {
+			Handled(broadcast);
+			return;
+		}
+		for (const AutoRequest &r : autoRequests)
+			if (r.broadcast == broadcast)
+				return;
+		if (++autoTries[broadcast] > AutoPrivacyTries)
+			return;
+		StreamerBot::InfoChange change;
+		change.platforms[PlatformYouTube] = true;
+		change.youtubePrivacy = store.autoPrivacy;
+		change.youtubeId = broadcast;
+		const QString id = bot->ChangeInfo(change);
+		if (!id.isEmpty())
+			autoRequests.insert(id, {broadcast, store.autoPrivacy});
+	}
+
+	void OnAutoPrivacy(const AutoRequest &request, const QJsonObject &results)
+	{
+		const QJsonObject r = results.value(QString::fromLatin1(PlatformKeys[PlatformYouTube])).toObject();
+		const QString status = r.value(QStringLiteral("privacy")).toString();
+		const bool ok = status == QLatin1String("ok");
+		if (ok)
+			Handled(request.broadcast);
+		obs_log(ok ? LOG_INFO : LOG_WARNING, "new YouTube stream: visibility \"%s\" %s",
+			request.privacy.toUtf8().constData(), ok ? "set" : "could not be set");
+		QString line = QStringLiteral("<b style=\"color:%1\">%2</b>: %3 %4")
+				       .arg(AccountManager::Color(PlatformYouTube).lighter(130).name(),
+					    Esc(AccountManager::Name(PlatformYouTube)),
+					    Esc(T("Info.AutoPrivacyDone").arg(PrivacyName(request.privacy))),
+					    Status(status));
+		const QString error = r.value(QStringLiteral("error")).toString();
+		if (!error.isEmpty())
+			line += QStringLiteral(" <span style=\"color:#aaa\">(%1)</span>").arg(Esc(error));
+		result->setText(line);
+	}
+
+	/* Chosen by hand: the automatic one leaves this stream alone from now on, and the
+	 * choice is used up, so changing a title later does not hide the next stream */
+	void RememberPrivacy(const QJsonObject &results)
+	{
+		const QJsonObject r = results.value(QString::fromLatin1(PlatformKeys[PlatformYouTube])).toObject();
+		if (r.value(QStringLiteral("privacy")).toString() != QLatin1String("ok"))
+			return;
+		youtubePrivacy->setCurrentIndex(0);
+		if (!store.autoPrivacy.isEmpty())
+			Handled(CurrentBroadcast());
+	}
+
 	/* ---- Presets ---- */
 
 	void LoadStore()
 	{
 		storeFile = InfoStore::File();
 		store.Load();
+		autoRequests.clear();
+		autoTries.clear();
+		autoPrivacy->setCurrentIndex(std::max(0, autoPrivacy->findData(store.autoPrivacy)));
 		FillPresets(QString());
 		UpdateState();
 	}
@@ -802,6 +985,7 @@ private:
 			found.insert(p.category.name.toLower(), p.category);
 		const int yt = youtubeCategory->findData(p.youtubeCategory);
 		youtubeCategory->setCurrentIndex(yt > 0 ? yt : 0);
+		youtubePrivacy->setCurrentIndex(std::max(0, youtubePrivacy->findData(p.youtubePrivacy)));
 		for (int i = 0; i < PlatformCount; i++) {
 			ownTitles[i]->setText(p.ownTitles[i]);
 			ticks[i]->setChecked(p.platforms[i]);
@@ -832,6 +1016,7 @@ private:
 		p.title = title->text();
 		p.category = Known(category->text());
 		p.youtubeCategory = youtubeCategory->currentData().toString();
+		p.youtubePrivacy = youtubePrivacy->currentData().toString();
 		for (int i = 0; i < PlatformCount; i++) {
 			p.ownTitles[i] = ownTitles[i]->text();
 			p.platforms[i] = ticks[i]->isChecked();
@@ -862,7 +1047,8 @@ private:
 
 	/* ---- Current values, sending, results ---- */
 
-	/* Fills the fields with what the platforms show now */
+	/* Fills the fields with what the platforms show now. Not the visibility: taken over
+	 * as "private", the next change of the title would hide a stream made public since */
 	void TakeCurrent()
 	{
 		const QList<StreamInfoEntry> entries = ChatHub::Instance()->Info();
@@ -898,6 +1084,8 @@ private:
 		change.title = title->text();
 		change.category = category->text();
 		change.youtubeCategory = youtubeCategory->currentData().toString();
+		if (Ticked(PlatformYouTube))
+			change.youtubePrivacy = Privacy();
 		for (int p = 0; p < PlatformCount; p++) {
 			change.platforms[p] = Ticked(p);
 			change.ownTitle[p] = ownTitles[p]->text();
@@ -943,10 +1131,17 @@ private:
 					c += QStringLiteral(" (%1)").arg(Esc(name));
 				parts << c;
 			}
+			/* Not reported at all by an action older than version 3 */
+			const QString privacyStatus =
+				r.value(QStringLiteral("privacy")).toString(QStringLiteral("skipped"));
+			if (privacyStatus != QLatin1String("skipped"))
+				parts << T("Info.ResultPrivacy").arg(Status(privacyStatus));
 			QString line = QStringLiteral("<b style=\"color:%1\">%2</b>: %3")
 					       .arg(AccountManager::Color(p).lighter(130).name(),
 						    Esc(AccountManager::Name(p)), parts.join(QStringLiteral(" · ")));
 			const QString error = r.value(QStringLiteral("error")).toString();
+			if (parts.isEmpty() && error.isEmpty())
+				continue;
 			if (!error.isEmpty())
 				line += QStringLiteral(" <span style=\"color:#aaa\">(%1)</span>").arg(Esc(error));
 			lines << line;
@@ -974,6 +1169,11 @@ private:
 	QLabel *searchNote;
 	QLabel *youtubeLabel;
 	QComboBox *youtubeCategory;
+	QLabel *privacyLabel;
+	QComboBox *youtubePrivacy;
+	QLabel *autoPrivacyLabel;
+	QComboBox *autoPrivacy;
+	QLabel *autoPrivacyNote;
 	QWidget *platformBox;
 	QCheckBox *ticks[PlatformCount];
 	QLineEdit *ownTitles[PlatformCount];
@@ -987,6 +1187,9 @@ private:
 	/* The change waiting for Streamer.bot's answer, and its category */
 	QString requestId;
 	CategoryEntry sentCategory;
+	/* New YouTube streams being changed, by request id, and tries per stream */
+	QHash<QString, AutoRequest> autoRequests;
+	QHash<QString, int> autoTries;
 	/* Twitch search: hits per search text, every hit by its name */
 	QTimer searchTimer;
 	QString searchId;

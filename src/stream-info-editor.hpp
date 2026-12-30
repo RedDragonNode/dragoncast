@@ -10,9 +10,15 @@ the Free Software Foundation; either version 2 of the License, or
 
 #pragma once
 
+#include <QString>
+
 class QWidget;
 
-/* "Change title and category" part of the Stream Info dock: title, category
- * with Twitch search, favourites, recent categories and presets. Works through
+/* "Change title, category and visibility" part of the Stream Info dock: title,
+ * category with Twitch search, favourites, recent categories, visibility of
+ * YouTube streams and presets. Works through
  * the action "DragonCast Stream-Info" in Streamer.bot. */
 QWidget *CreateStreamInfoEditor(QWidget *parent);
+
+/* "Public", "Unlisted" or "Private" in the user's language; empty for anything else */
+QString PrivacyName(const QString &privacy);
