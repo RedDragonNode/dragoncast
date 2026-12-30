@@ -100,6 +100,9 @@ public:
 	TargetState State() const { return state; }
 	QString LastError() const { return lastError; }
 	uint64_t TotalBytes() const;
+	/* Not sent because the connection was too slow, and all frames */
+	int DroppedFrames() const;
+	int TotalFrames() const;
 
 signals:
 	void StateChanged();

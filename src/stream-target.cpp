@@ -383,6 +383,16 @@ uint64_t StreamTarget::TotalBytes() const
 	return output ? obs_output_get_total_bytes(output) : 0;
 }
 
+int StreamTarget::DroppedFrames() const
+{
+	return output ? obs_output_get_frames_dropped(output) : 0;
+}
+
+int StreamTarget::TotalFrames() const
+{
+	return output ? obs_output_get_total_frames(output) : 0;
+}
+
 void StreamTarget::SetState(TargetState newState, const QString &error)
 {
 	state = newState;

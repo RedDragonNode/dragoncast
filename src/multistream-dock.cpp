@@ -23,6 +23,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QDateTime>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
 #include <QToolButton>
 #include <QMessageBox>
@@ -37,6 +38,31 @@ the Free Software Foundation; either version 2 of the License, or
 static QString T(const char *key)
 {
 	return QString::fromUtf8(obs_module_text(key));
+}
+
+/* "Dropped Frames (Network)" as in OBS' statistics, with its limits for the colours */
+static QString DroppedLine(int dropped, int total)
+{
+	const double percent = total > 0 ? dropped * 100.0 / total : 0.0;
+	const QLocale locale;
+	const QString text =
+		T("DroppedFrames")
+			.arg(locale.toString(dropped), locale.toString(total), locale.toString(percent, 'f', 1))
+			.toHtmlEscaped();
+	if (percent <= 1.0)
+		return text;
+	return QStringLiteral("<span style=\"color: %1;\">%2</span>")
+		.arg(percent > 5.0 ? QStringLiteral("#e05050") : QStringLiteral("#e0a000"), text);
+}
+
+/* One line each; the dropped frames (ready-made, may be empty) come after the status */
+static void SetStatusLines(QLabel *label, QStringList lines, const QString &dropped)
+{
+	for (QString &line : lines)
+		line = line.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"));
+	if (!dropped.isEmpty())
+		lines.insert(1, dropped);
+	label->setText(lines.join(QStringLiteral("<br>")));
 }
 
 /* ------------------------------------------------------------------------- */
@@ -66,6 +92,7 @@ TargetRow::TargetRow(StreamTarget *t, QWidget *parent) : QFrame(parent), target(
 	layout->addLayout(top);
 
 	statusLabel = new QLabel(this);
+	statusLabel->setTextFormat(Qt::RichText);
 	statusLabel->setWordWrap(true);
 	layout->addWidget(statusLabel);
 
@@ -131,8 +158,11 @@ void TargetRow::Refresh()
 		lines << T(cfg.IsRecord() ? "AutoRecordShort" : "AutoStartShort");
 
 	dot->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 5px;").arg(color));
-	statusLabel->setText(lines.join(QStringLiteral("\n")));
-	statusLabel->setToolTip(target->LastError());
+	const bool sending = !cfg.IsRecord() &&
+			     (target->State() == TargetState::Live || target->State() == TargetState::Reconnecting);
+	SetStatusLines(statusLabel, lines,
+		       sending ? DroppedLine(target->DroppedFrames(), target->TotalFrames()) : QString());
+	statusLabel->setToolTip(sending ? T("DroppedFrames.Tip") : target->LastError());
 
 	const bool active = target->IsActive();
 	startStop->setText(active ? T("Stop") : T("Start"));
@@ -185,6 +215,7 @@ public:
 		top->addWidget(startStop);
 		layout->addLayout(top);
 		statusLabel = new QLabel(this);
+		statusLabel->setTextFormat(Qt::RichText);
 		statusLabel->setWordWrap(true);
 		layout->addWidget(statusLabel);
 		connect(startStop, &QPushButton::clicked, this, []() {
@@ -212,6 +243,10 @@ public:
 		const bool reconnecting = output && obs_output_reconnecting(output);
 		QString color = QStringLiteral("#808080");
 		QString status = T("Status.Stopped");
+		QString dropped;
+		if (active || reconnecting)
+			dropped =
+				DroppedLine(obs_output_get_frames_dropped(output), obs_output_get_total_frames(output));
 		if (reconnecting) {
 			color = QStringLiteral("#e0a000");
 			status = T("Status.Reconnecting");
@@ -237,7 +272,8 @@ public:
 		dot->setStyleSheet(QStringLiteral("background-color: %1; border-radius: 5px;").arg(color));
 		QStringList lines = ObsStreamLines(info, false);
 		lines.prepend(status);
-		statusLabel->setText(lines.join(QStringLiteral("\n")));
+		SetStatusLines(statusLabel, lines, dropped);
+		statusLabel->setToolTip(dropped.isEmpty() ? QString() : T("DroppedFrames.Tip"));
 		startStop->setText(active ? T("Stop") : T("Start"));
 	}
 
