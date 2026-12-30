@@ -408,6 +408,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		dock->OnProfileChanged();
 		AccountManager::Instance()->OnProfileChanged();
 		SleepyChatProfileChanged();
+		YouTubeStudioProfileChanged();
 		break;
 	case OBS_FRONTEND_EVENT_EXIT:
 		WatchMainTransitions(false);
@@ -424,6 +425,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 				feed->CloseBrowser();
 		feedDocks.clear();
 		CloseSleepyChatWindow();
+		CloseYouTubeStudio();
 		CloseCanvasProjectors();
 		SetObsStreamReady(false);
 		Http::Shutdown();
@@ -519,6 +521,7 @@ void obs_module_post_load(void)
 		{"dragoncast-activity", "Activity.DockTitle", activityDock},
 		{"dragoncast-streaminfo", "Info.DockTitle", new StreamInfoDock(openAccounts, mainWindow)},
 		{"dragoncast-multichat", "MultiChat.DockTitle", multiChatDock},
+		{"dragoncast-youtubestudio", "Studio.DockTitle", CreateYouTubeStudioDock(mainWindow)},
 	};
 	for (const ChatDockDef &d : chatDocks) {
 		if (obs_frontend_add_dock_by_id(d.id, obs_module_text(d.title), d.widget))

@@ -39,6 +39,15 @@ void CloseSleepyChatWindow();
 /* After a profile switch: the window shows the new profile's sign-in */
 void SleepyChatProfileChanged();
 
+/* YouTube Studio as a dock, for what Streamer.bot cannot change. Signed in per OBS
+ * profile; the browser runs only while the dock is open */
+QWidget *CreateYouTubeStudioDock(QWidget *parent);
+/* Shows the dock with the stream that waits or runs, otherwise the live control room */
+void OpenYouTubeStudioDock();
+void YouTubeStudioProfileChanged();
+/* Before OBS shuts the browser down */
+void CloseYouTubeStudio();
+
 /* Hint shown while no account is connected, with a button to the settings */
 QWidget *CreateNoAccountHint(QWidget *parent, std::function<void()> openSettings,
 			     const char *textKey = "Chat.NoAccount");

@@ -47,6 +47,14 @@ public:
 
 	QList<StreamInfoEntry> Entries() const;
 
+	/* The YouTube stream that waits or runs (empty: none known). Never a finished
+	 * one: a change for it would rewrite the finished video */
+	QString OpenBroadcast() const { return openBroadcast; }
+	/* A stream that still waits, to be kept over a restart: Streamer.bot reports it
+	 * only when something changes. {id, title, categoryId}, empty when there is none */
+	QJsonObject WaitingBroadcast() const { return waitingBroadcast; }
+	void SetWaitingBroadcast(const QJsonObject &broadcast) { waitingBroadcast = broadcast; }
+
 	/* Title and category: set by the action "DragonCast Stream-Info", which the
 	 * user imports into Streamer.bot (data/streamerbot/DragonCast-StreamInfo.txt) */
 	struct InfoChange {
@@ -62,7 +70,8 @@ public:
 		/* YouTube only, empty: unchanged */
 		QString youtubeDescription;
 		/* "public", "unlisted" or "private" (empty: unchanged), and the
-		 * broadcast it is for (empty: the latest one) */
+		 * broadcast it is for (empty: OpenBroadcast, otherwise the latest one
+		 * Streamer.bot monitors) */
 		QString youtubePrivacy;
 		QString youtubeId;
 	};
@@ -127,6 +136,8 @@ private:
 	QHash<QString, QString> pending;
 	bool seen[PlatformCount] = {};
 	StreamInfoEntry info[PlatformCount];
+	QString openBroadcast;
+	QJsonObject waitingBroadcast;
 	/* Event types whose fields were not understood: logged once */
 	QSet<QString> logged;
 	ActionState action = ActionUnknown;

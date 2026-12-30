@@ -10,6 +10,7 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include "stream-info-editor.hpp"
 #include "accounts.hpp"
+#include "chat-docks.hpp"
 #include "chat-hub.hpp"
 #include "emoji-picker.hpp"
 #include "net-http.hpp"
@@ -24,9 +25,9 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QClipboard>
 #include <QComboBox>
 #include <QCompleter>
-#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
@@ -50,7 +51,6 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QStandardItemModel>
 #include <QTimer>
 #include <QToolButton>
-#include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -92,6 +92,7 @@ static const char *PlatformKeys[PlatformCount] = {"twitch", "youtube", "kick"};
 static const int RecentMax = 12;
 static const int SearchDelayMs = 350;
 static const int SuggestionMax = 30;
+static const int SaveFieldsMs = 1000;
 /* New YouTube streams: remembered ones, and tries per stream */
 static const int HandledMax = 30;
 static const int AutoPrivacyTries = 3;
@@ -133,6 +134,48 @@ struct InfoPreset {
 	bool youtubeSameTitle = true;
 	QString ownTitles[PlatformCount];
 	bool platforms[PlatformCount] = {true, true, true};
+
+	QJsonObject Json() const
+	{
+		QJsonObject own, on;
+		for (int i = 0; i < PlatformCount; i++) {
+			const QString key = QString::fromLatin1(PlatformKeys[i]);
+			if (!ownTitles[i].trimmed().isEmpty())
+				own.insert(key, ownTitles[i]);
+			on.insert(key, platforms[i]);
+		}
+		return {{QStringLiteral("name"), name},
+			{QStringLiteral("title"), title},
+			{QStringLiteral("category"), category.Json()},
+			{QStringLiteral("youtubeCategory"), youtubeCategory},
+			{QStringLiteral("youtubePrivacy"), youtubePrivacy},
+			{QStringLiteral("youtubeDescription"), youtubeDescription},
+			{QStringLiteral("youtubeSameTitle"), youtubeSameTitle},
+			{QStringLiteral("ownTitles"), own},
+			{QStringLiteral("platforms"), on}};
+	}
+	static InfoPreset From(const QJsonObject &o)
+	{
+		InfoPreset p;
+		p.name = o.value(QStringLiteral("name")).toString().trimmed();
+		p.title = o.value(QStringLiteral("title")).toString();
+		p.category = CategoryEntry::From(o.value(QStringLiteral("category")).toObject());
+		p.youtubeCategory = o.value(QStringLiteral("youtubeCategory")).toString();
+		p.youtubePrivacy = o.value(QStringLiteral("youtubePrivacy")).toString();
+		const QJsonObject own = o.value(QStringLiteral("ownTitles")).toObject();
+		const QJsonObject on = o.value(QStringLiteral("platforms")).toObject();
+		for (int i = 0; i < PlatformCount; i++) {
+			const QString key = QString::fromLatin1(PlatformKeys[i]);
+			p.ownTitles[i] = own.value(key).toString();
+			p.platforms[i] = on.value(key).toBool(true);
+		}
+		p.youtubeDescription = o.value(QStringLiteral("youtubeDescription")).toString();
+		/* Before YouTube had its own part: no title of its own meant the common one */
+		p.youtubeSameTitle = o.value(QStringLiteral("youtubeSameTitle"))
+					     .toBool(p.platforms[PlatformYouTube] &&
+						     p.ownTitles[PlatformYouTube].trimmed().isEmpty());
+		return p;
+	}
 };
 
 struct InfoStore {
@@ -143,6 +186,10 @@ struct InfoStore {
 	 * the streams that are done, so a later change by hand stays */
 	QString autoPrivacy;
 	QStringList autoHandled;
+	/* What is in the fields, so they are the same after a restart */
+	QJsonObject fields;
+	/* The YouTube stream that waits, see StreamerBot::WaitingBroadcast */
+	QJsonObject waitingBroadcast;
 
 	static QString File()
 	{
@@ -180,6 +227,8 @@ struct InfoStore {
 		presets.clear();
 		autoPrivacy.clear();
 		autoHandled.clear();
+		fields = QJsonObject();
+		waitingBroadcast = QJsonObject();
 		QFile file(File());
 		if (!file.open(QIODevice::ReadOnly))
 			return;
@@ -192,60 +241,29 @@ struct InfoStore {
 			autoPrivacy.clear();
 		for (const QJsonValue &v : newStreams.value(QStringLiteral("handled")).toArray())
 			autoHandled.append(v.toString());
+		fields = root.value(QStringLiteral("fields")).toObject();
+		waitingBroadcast = root.value(QStringLiteral("waitingYouTubeStream")).toObject();
 		for (const QJsonValue &v : root.value(QStringLiteral("presets")).toArray()) {
-			const QJsonObject o = v.toObject();
-			InfoPreset p;
-			p.name = o.value(QStringLiteral("name")).toString().trimmed();
+			const InfoPreset p = InfoPreset::From(v.toObject());
 			if (p.name.isEmpty())
 				continue;
-			p.title = o.value(QStringLiteral("title")).toString();
-			p.category = CategoryEntry::From(o.value(QStringLiteral("category")).toObject());
-			p.youtubeCategory = o.value(QStringLiteral("youtubeCategory")).toString();
-			p.youtubePrivacy = o.value(QStringLiteral("youtubePrivacy")).toString();
-			const QJsonObject own = o.value(QStringLiteral("ownTitles")).toObject();
-			const QJsonObject on = o.value(QStringLiteral("platforms")).toObject();
-			for (int i = 0; i < PlatformCount; i++) {
-				const QString key = QString::fromLatin1(PlatformKeys[i]);
-				p.ownTitles[i] = own.value(key).toString();
-				p.platforms[i] = on.value(key).toBool(true);
-			}
-			p.youtubeDescription = o.value(QStringLiteral("youtubeDescription")).toString();
-			/* Before YouTube had its own part: no title of its own meant the common one */
-			p.youtubeSameTitle = o.value(QStringLiteral("youtubeSameTitle"))
-						     .toBool(p.platforms[PlatformYouTube] &&
-							     p.ownTitles[PlatformYouTube].trimmed().isEmpty());
 			presets.append(p);
 		}
 	}
 
-	void Save() const
+	void Save(const QString &path = File()) const
 	{
-		const QString path = File();
 		if (path.isEmpty())
 			return;
 		QJsonArray presetArray;
-		for (const InfoPreset &p : presets) {
-			QJsonObject own, on;
-			for (int i = 0; i < PlatformCount; i++) {
-				const QString key = QString::fromLatin1(PlatformKeys[i]);
-				if (!p.ownTitles[i].trimmed().isEmpty())
-					own.insert(key, p.ownTitles[i]);
-				on.insert(key, p.platforms[i]);
-			}
-			presetArray.append(QJsonObject{{QStringLiteral("name"), p.name},
-						       {QStringLiteral("title"), p.title},
-						       {QStringLiteral("category"), p.category.Json()},
-						       {QStringLiteral("youtubeCategory"), p.youtubeCategory},
-						       {QStringLiteral("youtubePrivacy"), p.youtubePrivacy},
-						       {QStringLiteral("youtubeDescription"), p.youtubeDescription},
-						       {QStringLiteral("youtubeSameTitle"), p.youtubeSameTitle},
-						       {QStringLiteral("ownTitles"), own},
-						       {QStringLiteral("platforms"), on}});
-		}
+		for (const InfoPreset &p : presets)
+			presetArray.append(p.Json());
 		const QJsonObject root{
 			{QStringLiteral("favourites"), Array(favourites)},
 			{QStringLiteral("recent"), Array(recent)},
 			{QStringLiteral("presets"), presetArray},
+			{QStringLiteral("fields"), fields},
+			{QStringLiteral("waitingYouTubeStream"), waitingBroadcast},
 			{QStringLiteral("newYouTubeStreams"),
 			 QJsonObject{{QStringLiteral("privacy"), autoPrivacy},
 				     {QStringLiteral("handled"), QJsonArray::fromStringList(autoHandled)}}}};
@@ -494,11 +512,26 @@ public:
 				OnFound(query, found, error);
 			});
 
+		saveTimer.setSingleShot(true);
+		saveTimer.setInterval(SaveFieldsMs);
+		connect(&saveTimer, &QTimer::timeout, this, [this]() { SaveFields(); });
+		for (QToolButton *button : {toggle, youtubeToggle})
+			connect(button, &QToolButton::toggled, this, [this]() { UpdateState(); });
+		obs_frontend_add_event_callback(OnFrontendEvent, this);
+
 		LoadStore();
-		UpdateState();
 	}
 
+	~StreamInfoEditor() override { obs_frontend_remove_event_callback(OnFrontendEvent, this); }
+
 private:
+	/* OBS closes: what was typed in the last second too */
+	static void OnFrontendEvent(enum obs_frontend_event event, void *data)
+	{
+		if (event == OBS_FRONTEND_EVENT_EXIT)
+			static_cast<StreamInfoEditor *>(data)->SaveFields();
+	}
+
 	/* The platforms of the upper part; YouTube has its own */
 	static constexpr int TopPlatforms[] = {PlatformTwitch, PlatformKick};
 
@@ -564,7 +597,7 @@ private:
 		partLayout->addWidget(line);
 		partLayout->addWidget(state);
 		QWidget *part = nullptr;
-		AddPart(partLayout, T("Info.EditYouTube"), part);
+		youtubeToggle = AddPart(partLayout, T("Info.EditYouTube"), part);
 		outer->addWidget(youtubePart);
 
 		youtubeForm = new QWidget(part);
@@ -638,8 +671,8 @@ private:
 		auto *studioNote = new QLabel(T("Info.StudioNote"), part);
 		studioNote->setWordWrap(true);
 		studioNote->setStyleSheet(QStringLiteral("color: #aaa;"));
-		auto *studio = new QPushButton(T("Info.StudioOpen"), part);
-		studio->setToolTip(T("Info.StudioTip"));
+		auto *studio = new QPushButton(T("Info.StudioDock"), part);
+		studio->setToolTip(T("Info.StudioDockTip"));
 		studioRow->addWidget(studioNote, 1);
 		studioRow->addWidget(studio);
 		static_cast<QVBoxLayout *>(part->layout())->addLayout(studioRow);
@@ -653,14 +686,18 @@ private:
 		static_cast<QVBoxLayout *>(part->layout())->addLayout(buttons);
 		youtubeResult = AddResult(part);
 
-		connect(youtubeTitle, &QLineEdit::textEdited, this, [this]() { UpdateState(); });
+		connect(youtubeTitle, &QLineEdit::textEdited, this, [this]() {
+			mirrored = false;
+			UpdateState();
+		});
 		connect(youtubeTitle, &QLineEdit::textChanged, this, [this]() { UpdateState(); });
 		connect(youtubeTitle, &QLineEdit::returnPressed, this, [this]() { ApplyYouTube(); });
 		connect(sameTitle, &QCheckBox::toggled, this, [this](bool on) {
 			/* The title of its own comes back when the tick goes */
 			if (on)
 				keptTitle = youtubeTitle->text();
-			else if (!keptTitle.isEmpty())
+			mirrored = false;
+			if (!on && !keptTitle.isEmpty())
 				youtubeTitle->setText(keptTitle);
 			UpdateState();
 		});
@@ -668,20 +705,9 @@ private:
 		connect(youtubePrivacy, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
 		connect(youtubeCategory, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
 		connect(autoPrivacy, &QComboBox::activated, this, [this]() { SetAutoPrivacy(); });
-		connect(studio, &QPushButton::clicked, this, []() { OpenStudio(); });
+		connect(studio, &QPushButton::clicked, this, []() { OpenYouTubeStudioDock(); });
 		connect(youtubeTakeCurrent, &QPushButton::clicked, this, [this]() { TakeCurrentYouTube(); });
 		connect(youtubeApply, &QPushButton::clicked, this, [this]() { ApplyYouTube(); });
-	}
-
-	/* The control room of the stream Streamer.bot knows, otherwise of the channel */
-	static void OpenStudio()
-	{
-		static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_-]+$"));
-		const QString id = CurrentBroadcast();
-		QDesktopServices::openUrl(
-			QUrl(valid.match(id).hasMatch()
-				     ? QStringLiteral("https://studio.youtube.com/video/%1/livestreaming").arg(id)
-				     : QStringLiteral("https://www.youtube.com/live_dashboard")));
 	}
 
 	/* Longest title a platform takes (0: no limit known) */
@@ -744,6 +770,9 @@ private:
 
 	void UpdateState()
 	{
+		/* Also called for news from Streamer.bot: SaveFields writes changes only */
+		if (!storeFile.isEmpty() && !saveTimer.isActive())
+			saveTimer.start();
 		StreamerBot *bot = StreamerBot::Instance();
 		const bool installed = bot->Action() == StreamerBot::ActionInstalled;
 		const bool outdated = Outdated();
@@ -818,6 +847,7 @@ private:
 			youtubeTitle->setMaxLength(same ? 32767 : YouTubeTitleMax);
 			if (same && youtubeTitle->text() != title->text())
 				youtubeTitle->setText(title->text());
+			mirrored = mirrored || same;
 		}
 		const QString wantedTitle = YouTubeTitle(), text = description->toPlainText().trimmed();
 		ShowCount(youtubeCounter, wantedTitle.size(), YouTubeTitleMax);
@@ -1076,7 +1106,7 @@ private:
 		store.Save();
 	}
 
-	static QString CurrentBroadcast() { return Entry(PlatformYouTube).key; }
+	static QString CurrentBroadcast() { return StreamerBot::Instance()->OpenBroadcast(); }
 
 	/* Counts from the next new stream on: choosing it must not publish the one waiting now */
 	void SetAutoPrivacy()
@@ -1090,6 +1120,10 @@ private:
 	void OnBroadcast(const QString &broadcast, const QString &privacy, const QString &status)
 	{
 		StreamerBot *bot = StreamerBot::Instance();
+		if (store.waitingBroadcast != bot->WaitingBroadcast()) {
+			store.waitingBroadcast = bot->WaitingBroadcast();
+			store.Save();
+		}
 		if (store.autoPrivacy.isEmpty() || privacy.isEmpty() || status == QLatin1String("complete") ||
 		    store.autoHandled.contains(broadcast) || !bot->CanEditYouTube())
 			return;
@@ -1147,13 +1181,73 @@ private:
 
 	void LoadStore()
 	{
+		/* Still what was typed for the profile before */
+		SaveFields();
 		storeFile = InfoStore::File();
 		store.Load();
+		StreamerBot::Instance()->SetWaitingBroadcast(store.waitingBroadcast);
 		autoRequests.clear();
 		autoTries.clear();
 		autoPrivacy->setCurrentIndex(std::max(0, autoPrivacy->findData(store.autoPrivacy)));
-		FillPresets(QString());
+		const InfoPreset fields = InfoPreset::From(store.fields);
+		FillPresets(fields.name);
+		Fill(fields);
+		toggle->setChecked(store.fields.value(QStringLiteral("open")).toBool(true));
+		youtubeToggle->setChecked(store.fields.value(QStringLiteral("youtubeOpen")).toBool(true));
 		UpdateState();
+	}
+
+	/* The fields as they are, in the same form as a preset */
+	InfoPreset Current() const
+	{
+		InfoPreset p;
+		p.title = title->text();
+		p.category = Known(category->text());
+		p.youtubeCategory = youtubeCategory->currentData().toString();
+		p.youtubePrivacy = youtubePrivacy->currentData().toString();
+		for (int i : TopPlatforms) {
+			p.ownTitles[i] = ownTitles[i]->text();
+			p.platforms[i] = ticks[i]->isChecked();
+		}
+		p.youtubeDescription = description->toPlainText();
+		p.youtubeSameTitle = sameTitle->isChecked();
+		p.ownTitles[PlatformYouTube] = mirrored ? keptTitle : youtubeTitle->text();
+		return p;
+	}
+
+	void Fill(const InfoPreset &p)
+	{
+		title->setText(p.title);
+		category->setText(p.category.name);
+		if (!p.category.id.isEmpty())
+			found.insert(p.category.name.toLower(), p.category);
+		youtubeCategory->setCurrentIndex(std::max(0, youtubeCategory->findData(p.youtubeCategory)));
+		youtubePrivacy->setCurrentIndex(std::max(0, youtubePrivacy->findData(p.youtubePrivacy)));
+		for (int i : TopPlatforms) {
+			ownTitles[i]->setText(p.ownTitles[i]);
+			ticks[i]->setChecked(p.platforms[i]);
+		}
+		description->setPlainText(p.youtubeDescription);
+		SetYouTubeTitle(p.youtubeSameTitle, p.ownTitles[PlatformYouTube]);
+		result->clear();
+		youtubeResult->clear();
+	}
+
+	void SaveFields()
+	{
+		saveTimer.stop();
+		/* Renamed or deleted profile: its folder is gone */
+		if (storeFile.isEmpty() || !QFileInfo(storeFile).dir().exists())
+			return;
+		InfoPreset p = Current();
+		p.name = presetBox->currentIndex() > 0 ? presetBox->currentText() : QString();
+		QJsonObject fields = p.Json();
+		fields.insert(QStringLiteral("open"), toggle->isChecked());
+		fields.insert(QStringLiteral("youtubeOpen"), youtubeToggle->isChecked());
+		if (fields == store.fields)
+			return;
+		store.fields = fields;
+		store.Save(storeFile);
 	}
 
 	void FillPresets(const QString &select)
@@ -1171,22 +1265,7 @@ private:
 		UpdateState();
 		if (index <= 0 || index > store.presets.size())
 			return;
-		const InfoPreset &p = store.presets[index - 1];
-		title->setText(p.title);
-		category->setText(p.category.name);
-		if (!p.category.id.isEmpty())
-			found.insert(p.category.name.toLower(), p.category);
-		const int yt = youtubeCategory->findData(p.youtubeCategory);
-		youtubeCategory->setCurrentIndex(yt > 0 ? yt : 0);
-		youtubePrivacy->setCurrentIndex(std::max(0, youtubePrivacy->findData(p.youtubePrivacy)));
-		for (int i : TopPlatforms) {
-			ownTitles[i]->setText(p.ownTitles[i]);
-			ticks[i]->setChecked(p.platforms[i]);
-		}
-		description->setPlainText(p.youtubeDescription);
-		SetYouTubeTitle(p.youtubeSameTitle, p.ownTitles[PlatformYouTube]);
-		result->clear();
-		youtubeResult->clear();
+		Fill(store.presets[index - 1]);
 		UpdateState();
 	}
 
@@ -1207,20 +1286,8 @@ private:
 		    QMessageBox::question(this, T("Info.PresetSaveTitle"), T("Info.PresetOverwrite").arg(name)) !=
 			    QMessageBox::Yes)
 			return;
-		InfoPreset p;
+		InfoPreset p = Current();
 		p.name = name;
-		p.title = title->text();
-		p.category = Known(category->text());
-		p.youtubeCategory = youtubeCategory->currentData().toString();
-		p.youtubePrivacy = youtubePrivacy->currentData().toString();
-		for (int i : TopPlatforms) {
-			p.ownTitles[i] = ownTitles[i]->text();
-			p.platforms[i] = ticks[i]->isChecked();
-		}
-		p.youtubeDescription = description->toPlainText();
-		p.youtubeSameTitle = sameTitle->isChecked();
-		if (!p.youtubeSameTitle)
-			p.ownTitles[PlatformYouTube] = youtubeTitle->text();
 		if (existing >= 0)
 			store.presets[existing] = p;
 		else
@@ -1248,9 +1315,10 @@ private:
 	void SetYouTubeTitle(bool same, const QString &text)
 	{
 		sameTitle->setChecked(same);
-		keptTitle = same ? QString() : text;
-		if (!same)
-			youtubeTitle->setText(text);
+		keptTitle = text;
+		/* Without Twitch and Kick there is nothing to take over: then the field counts */
+		mirrored = same && text.isEmpty();
+		youtubeTitle->setText(mirrored ? title->text() : text);
 		UpdateState();
 	}
 
@@ -1281,7 +1349,8 @@ private:
 	void TakeCurrentYouTube()
 	{
 		const StreamInfoEntry e = Entry(PlatformYouTube);
-		SetYouTubeTitle(!e.title.isEmpty() && e.title == title->text().trimmed(), e.title);
+		const bool same = TopCovered() && !e.title.isEmpty() && e.title == title->text().trimmed();
+		SetYouTubeTitle(same, same ? QString() : e.title);
 		description->setPlainText(e.description);
 		youtubeCategory->setCurrentIndex(std::max(0, youtubeCategory->findData(e.categoryName)));
 		youtubeResult->clear();
@@ -1380,6 +1449,13 @@ private:
 				line += QStringLiteral(" <span style=\"color:#aaa\">(%1)</span>").arg(Esc(error));
 			lines << line;
 		}
+		if (results.value(QString::fromLatin1(PlatformKeys[PlatformYouTube]))
+			    .toObject()
+			    .toVariantMap()
+			    .values()
+			    .contains(QStringLiteral("nobroadcast")))
+			lines << QStringLiteral("<span style=\"color:#aaa\">%1</span>")
+					 .arg(Esc(T("Info.NoBroadcastHint")));
 		where->setText(lines.isEmpty() ? Esc(T("Info.NoPlatform")) : lines.join(QStringLiteral("<br>")));
 	}
 
@@ -1413,11 +1489,14 @@ private:
 	QLabel *result;
 
 	QWidget *youtubePart;
+	QToolButton *youtubeToggle;
 	QWidget *youtubeForm;
 	QLineEdit *youtubeTitle;
 	QLabel *youtubeCounter;
 	QCheckBox *sameTitle;
+	/* YouTube's own title while the field shows a copy of the common one */
 	QString keptTitle;
+	bool mirrored = false;
 	QPlainTextEdit *description;
 	QLabel *descriptionCounter;
 	QLabel *characterNote;
@@ -1431,6 +1510,7 @@ private:
 
 	InfoStore store;
 	QString storeFile;
+	QTimer saveTimer;
 	/* The change waiting for Streamer.bot's answer, and its category */
 	QString requestId;
 	CategoryEntry sentCategory;

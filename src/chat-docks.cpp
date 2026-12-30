@@ -367,15 +367,14 @@ static QString ProfileKey()
 	return key;
 }
 
-/* SleepyChat sign-in per OBS profile: each channel its own account */
-static QCefCookieManager *ProfileCookies(const QString &key)
+/* Sign-in to a site ("sleepychat", "youtube") per OBS profile: each channel its own account */
+static QCefCookieManager *ProfileCookies(const QString &site, const QString &profile)
 {
 	static QHash<QString, QCefCookieManager *> managers;
+	const QString key =
+		QStringLiteral("dragoncast_%1_%2").arg(site, profile.isEmpty() ? QStringLiteral("default") : profile);
 	if (!managers.contains(key) && Cef())
-		managers.insert(key, Cef()->create_cookie_manager(("dragoncast_sleepychat_" +
-								   (key.isEmpty() ? QStringLiteral("default") : key))
-									  .toStdString(),
-								  true));
+		managers.insert(key, Cef()->create_cookie_manager(key.toStdString(), true));
 	return managers.value(key);
 }
 
@@ -410,7 +409,7 @@ public:
 		layout->setContentsMargins(0, 0, 0, 0);
 		if (Cef())
 			browser = Cef()->create_widget(content, "https://sleepychat.org/dashboard",
-						       ProfileCookies(profileKey));
+						       ProfileCookies(QStringLiteral("sleepychat"), profileKey));
 		if (browser) {
 			layout->addWidget(browser);
 		} else {
@@ -530,6 +529,174 @@ void CloseSleepyChatWindow()
 {
 	if (sleepyDock && !sleepyDock->closed)
 		sleepyDock->close();
+}
+
+/* ---- YouTube Studio ---- */
+
+/* The control room of the stream Streamer.bot knows, otherwise of the channel */
+static QString StudioUrl()
+{
+	static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_-]+$"));
+	const QString id = StreamerBot::Instance()->OpenBroadcast();
+	return valid.match(id).hasMatch() ? QStringLiteral("https://studio.youtube.com/video/%1/livestreaming").arg(id)
+					  : QStringLiteral("https://www.youtube.com/live_dashboard");
+}
+
+namespace {
+
+class YouTubeStudioDock : public QWidget {
+public:
+	explicit YouTubeStudioDock(QWidget *parent) : QWidget(parent)
+	{
+		layout = new QVBoxLayout(this);
+		layout->setContentsMargins(0, 0, 0, 0);
+		layout->setSpacing(0);
+		auto *bar = new QHBoxLayout();
+		bar->setContentsMargins(4, 4, 4, 4);
+		bar->setSpacing(6);
+		auto *stream = new QPushButton(T("Studio.Stream"), this);
+		stream->setToolTip(T("Studio.StreamTip"));
+		auto *reload = new QPushButton(T("Studio.Reload"), this);
+		auto *external = new QPushButton(T("Studio.External"), this);
+		external->setToolTip(T("Studio.ExternalTip"));
+		bar->addWidget(stream);
+		bar->addWidget(reload);
+		bar->addStretch(1);
+		bar->addWidget(external);
+		layout->addLayout(bar);
+		message = new QLabel(T("KickChat.NoBrowser"), this);
+		message->setAlignment(Qt::AlignCenter);
+		message->hide();
+		layout->addWidget(message, 1);
+		connect(stream, &QPushButton::clicked, this, [this]() { ShowStream(); });
+		connect(reload, &QPushButton::clicked, this, [this]() {
+			if (browser)
+				browser->reloadPage();
+		});
+		connect(external, &QPushButton::clicked, this, []() { QDesktopServices::openUrl(QUrl(StudioUrl())); });
+	}
+
+	/* YouTube Studio needs room: the size of the dock when it first floats */
+	QSize sizeHint() const override { return QSize(1200, 800); }
+	QSize minimumSizeHint() const override { return QSize(200, 150); }
+
+	void ShowStream()
+	{
+		if (browser)
+			browser->setURL(StudioUrl().toStdString());
+		else
+			Start();
+	}
+
+	void Restart()
+	{
+		if (!browser || profileKey == ProfileKey())
+			return;
+		StopBrowser();
+		Start();
+	}
+
+	void Close()
+	{
+		closed = true;
+		StopBrowser();
+	}
+
+protected:
+	void showEvent(QShowEvent *event) override
+	{
+		QWidget::showEvent(event);
+		Start();
+	}
+
+	/* Closed, not only behind another tab: the page with its preview must not run on */
+	void hideEvent(QHideEvent *event) override
+	{
+		QWidget::hideEvent(event);
+		QTimer::singleShot(0, this, [this]() {
+			auto *dock = qobject_cast<QDockWidget *>(parentWidget());
+			if (dock && dock->isHidden())
+				StopBrowser();
+		});
+	}
+
+private:
+	void Start()
+	{
+		if (closed || browser || !isVisible())
+			return;
+		profileKey = ProfileKey();
+		if (Cef())
+			browser = Cef()->create_widget(this, StudioUrl().toStdString(),
+						       ProfileCookies(QStringLiteral("youtube"), profileKey));
+		message->setVisible(!browser);
+		if (!browser)
+			return;
+		/* As OBS does for its own YouTube dock: the sign-in may open a window */
+		if (obs_browser_qcef_version() >= 1)
+			browser->allowAllPopups(true);
+		layout->addWidget(browser, 1);
+	}
+
+	void StopBrowser()
+	{
+		/* Closing it runs an event loop for up to a second: the dock may be
+		 * opened again meanwhile and then gets a new browser */
+		const QPointer<QCefWidget> old = browser;
+		browser = nullptr;
+		if (!old)
+			return;
+		layout->removeWidget(old);
+		old->hide();
+		old->closeBrowser();
+		if (old)
+			old->deleteLater();
+	}
+
+	QVBoxLayout *layout;
+	QLabel *message;
+	QPointer<QCefWidget> browser;
+	QString profileKey;
+	bool closed = false;
+};
+
+QPointer<YouTubeStudioDock> studioDock;
+
+} // namespace
+
+QWidget *CreateYouTubeStudioDock(QWidget *parent)
+{
+	studioDock = new YouTubeStudioDock(parent);
+	return studioDock;
+}
+
+void OpenYouTubeStudioDock()
+{
+	auto *dock = studioDock ? qobject_cast<QDockWidget *>(studioDock->parentWidget()) : nullptr;
+	if (!dock)
+		return;
+	const bool wasOpen = !dock->isHidden();
+	dock->show();
+	dock->raise();
+	if (dock->isFloating()) {
+		if (!wasOpen && !QGuiApplication::screenAt(dock->geometry().center()))
+			dock->move(dock->parentWidget()->geometry().center() - dock->rect().center());
+		dock->activateWindow();
+	}
+	if (wasOpen)
+		studioDock->ShowStream();
+}
+
+void YouTubeStudioProfileChanged()
+{
+	if (studioDock)
+		studioDock->Restart();
+}
+
+void CloseYouTubeStudio()
+{
+	if (studioDock)
+		studioDock->Close();
 }
 
 /* Font size and line spacing of the multi-chat, the same in every profile */

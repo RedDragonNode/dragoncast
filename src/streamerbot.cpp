@@ -259,6 +259,7 @@ void StreamerBot::Reconnect()
 	versionRequest.clear();
 	actionVersion = 0;
 	SetAction(ActionUnknown);
+	openBroadcast.clear();
 	for (int p = 0; p < PlatformCount; p++) {
 		seen[p] = false;
 		info[p] = StreamInfoEntry();
@@ -609,6 +610,8 @@ void StreamerBot::OnEvent(const QString &source, const QString &type, const QJso
 			info[p].viewers = -1;
 		}
 		understood = SetBroadcast(data);
+		if (type == QLatin1String("BroadcastEnded"))
+			openBroadcast.clear();
 		if (!understood)
 			hub->NotifyInfo();
 	} else if (type == QLatin1String("StreamOnline")) {
@@ -677,6 +680,23 @@ bool StreamerBot::SetBroadcast(const QJsonObject &data)
 	const QString id = b.value(QStringLiteral("id")).toString();
 	if (id.isEmpty())
 		return false;
+	const QString state = b.value(QStringLiteral("status")).toString();
+	const QString privacy = b.value(QStringLiteral("privacy")).toString().toLower();
+	const bool over = state == QLatin1String("complete") || state == QLatin1String("revoked");
+	if (over && !openBroadcast.isEmpty() && openBroadcast != id) {
+		/* An older one ended while the next one waits: that one stays */
+		emit BroadcastReported(id, privacy, state);
+		return true;
+	}
+	openBroadcast = over ? QString() : id;
+	static const QSet<QString> waiting{QStringLiteral("created"), QStringLiteral("ready"),
+					   QStringLiteral("testStarting"), QStringLiteral("testing")};
+	if (waiting.contains(state))
+		waitingBroadcast = QJsonObject{{QStringLiteral("id"), id},
+					       {QStringLiteral("title"), b.value(QStringLiteral("title"))},
+					       {QStringLiteral("categoryId"), b.value(QStringLiteral("categoryId"))}};
+	else if (!state.isEmpty())
+		waitingBroadcast = QJsonObject();
 	StreamInfoEntry &e = info[PlatformYouTube];
 	if (e.key != id) {
 		e.title.clear();
@@ -688,8 +708,6 @@ bool StreamerBot::SetBroadcast(const QJsonObject &data)
 	const QString title = b.value(QStringLiteral("title")).toString();
 	const QString description = b.value(QStringLiteral("description")).toString();
 	const QString category = YouTubeCategoryName(b.value(QStringLiteral("categoryId")).toString());
-	const QString privacy = b.value(QStringLiteral("privacy")).toString().toLower();
-	const QString state = b.value(QStringLiteral("status")).toString();
 	if (!title.isEmpty())
 		e.title = title;
 	if (!category.isEmpty())
@@ -700,7 +718,7 @@ bool StreamerBot::SetBroadcast(const QJsonObject &data)
 		e.privacy = privacy;
 	if (state == QLatin1String("live")) {
 		e.live = true;
-	} else if (state == QLatin1String("complete")) {
+	} else if (over) {
 		/* Over: its visibility no longer matters for the next stream */
 		e.live = false;
 		e.viewers = -1;
@@ -791,7 +809,9 @@ QString StreamerBot::ChangeInfo(const InfoChange &change)
 			 {QStringLiteral("dcYouTubeCategory"), change.youtubeCategory.trimmed()},
 			 {QStringLiteral("dcYouTubeDescription"), change.youtubeDescription.trimmed()},
 			 {QStringLiteral("dcYouTubePrivacy"), change.youtubePrivacy},
-			 {QStringLiteral("dcYouTubeId"), change.youtubeId}};
+			 {QStringLiteral("dcYouTubeId"), change.youtubeId.isEmpty() && change.platforms[PlatformYouTube]
+								 ? openBroadcast
+								 : change.youtubeId}};
 	static const char *names[PlatformCount] = {"Twitch", "YouTube", "Kick"};
 	for (int p = 0; p < PlatformCount; p++) {
 		const QString name = QString::fromLatin1(names[p]);
@@ -833,6 +853,9 @@ void StreamerBot::OnCustom(const QJsonObject &data)
 		emit ActionChanged();
 		/* From version 3 on: the YouTube stream that was there before we connected */
 		SetBroadcast(o.value(QStringLiteral("youtube")).toObject());
+		/* It only knows running ones: a waiting one was reported earlier */
+		if (openBroadcast.isEmpty() && Covers(PlatformYouTube))
+			SetBroadcast(waitingBroadcast);
 		return;
 	}
 	if (kind == QLatin1String("category-search")) {
