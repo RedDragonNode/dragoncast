@@ -29,10 +29,10 @@ export = {
         'name': NAME,
         'author': 'RedDragonNode',
         'version': VERSION,
-        'description': 'Sets stream title and category on Twitch, Kick and YouTube and the visibility of '
-                       'YouTube streams, and searches Twitch categories for the DragonCast "Stream Info" '
-                       'dock in OBS. / Setzt Streamtitel und Kategorie auf Twitch, Kick und YouTube und die '
-                       'Sichtbarkeit von YouTube-Streams und sucht Twitch-Kategorien für das DragonCast-Dock '
+        'description': 'Sets stream title and category on Twitch, Kick and YouTube, description and '
+                       'visibility of YouTube streams, and searches Twitch categories for the DragonCast "Stream Info" '
+                       'dock in OBS. / Setzt Streamtitel und Kategorie auf Twitch, Kick und YouTube sowie '
+                       'Beschreibung und Sichtbarkeit von YouTube-Streams und sucht Twitch-Kategorien für das DragonCast-Dock '
                        '„Stream-Info“ in OBS.',
         'autoRunAction': None,
         'minimumVersion': None,
@@ -51,7 +51,7 @@ export = {
             'concurrent': False,
             'triggers': [],
             'subActions': [{
-                'name': 'Set title, category and visibility, search categories',
+                'name': 'Set title, category, description and visibility, search categories',
                 'description': 'Called by DragonCast over the WebSocket server (DoAction).',
                 'references': ['C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\mscorlib.dll',
                                'C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\System.dll'],

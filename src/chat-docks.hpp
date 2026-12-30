@@ -79,6 +79,8 @@ private:
 	QWidget *hint;
 	QWidget *content;
 	QVBoxLayout *rows;
+	/* YouTube has a part of its own below, with its state on top */
+	QVBoxLayout *youtubeRows;
 	QHash<QString, StreamInfoRow *> rowByKey;
 };
 

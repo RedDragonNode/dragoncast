@@ -60,6 +60,8 @@ struct StreamInfoEntry {
 	QString title;
 	QString categoryId;
 	QString categoryName;
+	/* YouTube only */
+	QString description;
 	/* YouTube: "public", "unlisted" or "private"; empty: not known */
 	QString privacy;
 };

@@ -24,6 +24,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QClipboard>
 #include <QComboBox>
 #include <QCompleter>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFormLayout>
@@ -41,12 +42,15 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QMenu>
 #include <QMessageBox>
 #include <QPixmap>
+#include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardItemModel>
 #include <QTimer>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -91,6 +95,8 @@ static const int SuggestionMax = 30;
 /* New YouTube streams: remembered ones, and tries per stream */
 static const int HandledMax = 30;
 static const int AutoPrivacyTries = 3;
+static const int YouTubeTitleMax = 100;
+static const int YouTubeDescriptionMax = 5000;
 
 /* ---- Saved per OBS profile: favourites, recent categories, presets ---- */
 
@@ -122,6 +128,9 @@ struct InfoPreset {
 	CategoryEntry category;
 	QString youtubeCategory;
 	QString youtubePrivacy;
+	QString youtubeDescription;
+	/* YouTube takes the title of Twitch and Kick, instead of ownTitles */
+	bool youtubeSameTitle = true;
 	QString ownTitles[PlatformCount];
 	bool platforms[PlatformCount] = {true, true, true};
 };
@@ -200,6 +209,11 @@ struct InfoStore {
 				p.ownTitles[i] = own.value(key).toString();
 				p.platforms[i] = on.value(key).toBool(true);
 			}
+			p.youtubeDescription = o.value(QStringLiteral("youtubeDescription")).toString();
+			/* Before YouTube had its own part: no title of its own meant the common one */
+			p.youtubeSameTitle = o.value(QStringLiteral("youtubeSameTitle"))
+						     .toBool(p.platforms[PlatformYouTube] &&
+							     p.ownTitles[PlatformYouTube].trimmed().isEmpty());
 			presets.append(p);
 		}
 	}
@@ -223,6 +237,8 @@ struct InfoStore {
 						       {QStringLiteral("category"), p.category.Json()},
 						       {QStringLiteral("youtubeCategory"), p.youtubeCategory},
 						       {QStringLiteral("youtubePrivacy"), p.youtubePrivacy},
+						       {QStringLiteral("youtubeDescription"), p.youtubeDescription},
+						       {QStringLiteral("youtubeSameTitle"), p.youtubeSameTitle},
 						       {QStringLiteral("ownTitles"), own},
 						       {QStringLiteral("platforms"), on}});
 		}
@@ -275,31 +291,19 @@ struct AutoRequest {
 
 class StreamInfoEditor : public QFrame {
 public:
-	explicit StreamInfoEditor(QWidget *parent) : QFrame(parent)
+	StreamInfoEditor(QWidget *parent, QWidget *youtubeState) : QFrame(parent)
 	{
 		setFrameShape(QFrame::NoFrame);
 		auto *outer = new QVBoxLayout(this);
 		outer->setContentsMargins(0, 6, 0, 0);
 		outer->setSpacing(4);
 
-		toggle = new QToolButton(this);
-		toggle->setText(T("Info.Edit"));
-		toggle->setCheckable(true);
-		toggle->setChecked(true);
-		toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-		toggle->setArrowType(Qt::DownArrow);
-		toggle->setAutoRaise(true);
-		toggle->setStyleSheet(QStringLiteral("QToolButton { font-weight: bold; border: none; }"));
-		outer->addWidget(toggle);
-
-		body = new QWidget(this);
-		auto *layout = new QVBoxLayout(body);
-		layout->setContentsMargins(0, 0, 0, 0);
-		layout->setSpacing(6);
-		outer->addWidget(body);
+		top = new QVBoxLayout();
+		top->setSpacing(6);
+		outer->addLayout(top);
 
 		/* The action is not in Streamer.bot yet, or an older version is */
-		missing = new QWidget(body);
+		missing = new QWidget(this);
 		auto *missingLayout = new QVBoxLayout(missing);
 		missingLayout->setContentsMargins(0, 0, 0, 0);
 		missingText = new QLabel(missing);
@@ -317,23 +321,33 @@ public:
 		copied->setStyleSheet(QStringLiteral("color: #7ccf7c;"));
 		copied->hide();
 		missingLayout->addWidget(copied);
-		layout->addWidget(missing);
+		top->addWidget(missing);
+
+		noPlatform = new QLabel(T("Info.NoPlatform"), this);
+		noPlatform->setWordWrap(true);
+		top->addWidget(noPlatform);
+
+		/* Presets: both parts below under one name */
+		presetBar = new QWidget(this);
+		auto *presetRow = new QHBoxLayout(presetBar);
+		presetRow->setContentsMargins(0, 0, 0, 0);
+		presetBox = new QComboBox(presetBar);
+		presetBox->setToolTip(T("Info.PresetTip"));
+		presetSave = new QPushButton(T("Info.PresetSave"), presetBar);
+		presetSave->setToolTip(T("Info.PresetTip"));
+		presetDelete = new QPushButton(T("Info.PresetDelete"), presetBar);
+		presetRow->addWidget(new QLabel(T("Info.Preset"), presetBar));
+		presetRow->addWidget(presetBox, 1);
+		presetRow->addWidget(presetSave);
+		presetRow->addWidget(presetDelete);
+		top->addWidget(presetBar);
+
+		toggle = AddPart(outer, T("Info.Edit"), body);
+		auto *layout = static_cast<QVBoxLayout *>(body->layout());
 
 		form = new QWidget(body);
 		auto *formLayout = new QFormLayout(form);
 		formLayout->setContentsMargins(0, 0, 0, 0);
-
-		/* Presets: everything below under one name */
-		auto *presetRow = new QHBoxLayout();
-		presetBox = new QComboBox(form);
-		presetBox->setToolTip(T("Info.PresetTip"));
-		presetSave = new QPushButton(T("Info.PresetSave"), form);
-		presetSave->setToolTip(T("Info.PresetTip"));
-		presetDelete = new QPushButton(T("Info.PresetDelete"), form);
-		presetRow->addWidget(presetBox, 1);
-		presetRow->addWidget(presetSave);
-		presetRow->addWidget(presetDelete);
-		formLayout->addRow(T("Info.Preset"), presetRow);
 
 		auto *titleRow = new QHBoxLayout();
 		title = new QLineEdit(form);
@@ -379,35 +393,6 @@ public:
 		searchTimer.setSingleShot(true);
 		searchTimer.setInterval(SearchDelayMs);
 
-		youtubeCategory = new QComboBox(form);
-		youtubeCategory->addItem(T("Info.Unchanged"), QString());
-		/* Names as YouTube's API knows them (Streamer.bot sets the category by name) */
-		for (const char *name :
-		     {"Gaming", "Entertainment", "People & Blogs", "Music", "Education", "Science & Technology",
-		      "Howto & Style", "Comedy", "Sports", "Film & Animation", "Autos & Vehicles", "Pets & Animals",
-		      "Travel & Events", "News & Politics", "Nonprofits & Activism"})
-			youtubeCategory->addItem(QString::fromUtf8(name), QString::fromUtf8(name));
-		youtubeLabel = new QLabel(T("Info.YouTubeCategory"), form);
-		formLayout->addRow(youtubeLabel, youtubeCategory);
-
-		/* Visibility of the current stream, and of every new one */
-		youtubePrivacy = new SteadyComboBox(form);
-		youtubePrivacy->addItem(T("Info.Unchanged"), QString());
-		autoPrivacy = new SteadyComboBox(form);
-		autoPrivacy->addItem(T("Info.AutoPrivacyOff"), QString());
-		for (const char *privacy : Privacies) {
-			const QString value = QString::fromLatin1(privacy);
-			youtubePrivacy->addItem(PrivacyName(value), value);
-			autoPrivacy->addItem(T("Info.AutoPrivacyAlways").arg(PrivacyName(value)), value);
-		}
-		privacyLabel = new QLabel(T("Info.Privacy"), form);
-		autoPrivacyLabel = new QLabel(T("Info.AutoPrivacy"), form);
-		autoPrivacyNote = new QLabel(T("Info.AutoPrivacyNote"), form);
-		autoPrivacyNote->setWordWrap(true);
-		autoPrivacyNote->setStyleSheet(QStringLiteral("color: #aaa;"));
-		formLayout->addRow(privacyLabel, youtubePrivacy);
-		formLayout->addRow(autoPrivacyLabel, autoPrivacy);
-		formLayout->addRow(QString(), autoPrivacyNote);
 		layout->addWidget(form);
 
 		/* One row per platform: tick and an optional title of its own */
@@ -415,9 +400,8 @@ public:
 		auto *grid = new QGridLayout(platformBox);
 		grid->setContentsMargins(0, 0, 0, 0);
 		grid->setHorizontalSpacing(8);
-		static const int order[PlatformCount] = {PlatformTwitch, PlatformKick, PlatformYouTube};
-		for (int i = 0; i < PlatformCount; i++) {
-			const int p = order[i];
+		for (int p : TopPlatforms) {
+			const int row = grid->rowCount();
 			ticks[p] = new QCheckBox(AccountManager::Name(p), platformBox);
 			ticks[p]->setChecked(true);
 			ticks[p]->setStyleSheet(QStringLiteral("QCheckBox { color: %1; font-weight: bold; }")
@@ -428,18 +412,13 @@ public:
 			AddEmojiPicker(ownTitles[p]);
 			if (Limit(p) > 0)
 				ownTitles[p]->setMaxLength(Limit(p));
-			grid->addWidget(ticks[p], i, 0);
-			grid->addWidget(ownTitles[p], i, 1);
+			grid->addWidget(ticks[p], row, 0);
+			grid->addWidget(ownTitles[p], row, 1);
 			connect(ticks[p], &QCheckBox::toggled, this, [this]() { UpdateState(); });
 			connect(ownTitles[p], &QLineEdit::textChanged, this, [this]() { UpdateState(); });
 		}
-		ticks[PlatformYouTube]->setToolTip(T("Info.YouTubeNote"));
-		ownTitles[PlatformYouTube]->setToolTip(T("Info.YouTubeNote"));
 		grid->setColumnStretch(1, 1);
 		layout->addWidget(platformBox);
-		noPlatform = new QLabel(T("Info.NoPlatform"), body);
-		noPlatform->setWordWrap(true);
-		layout->addWidget(noPlatform);
 
 		auto *buttons = new QHBoxLayout();
 		takeCurrent = new QPushButton(T("Info.TakeCurrent"), body);
@@ -450,16 +429,10 @@ public:
 		buttons->addWidget(apply);
 		layout->addLayout(buttons);
 
-		result = new QLabel(body);
-		result->setWordWrap(true);
-		result->setTextFormat(Qt::RichText);
-		result->setTextInteractionFlags(Qt::TextSelectableByMouse);
-		layout->addWidget(result);
+		result = AddResult(body);
 
-		connect(toggle, &QToolButton::toggled, this, [this](bool on) {
-			body->setVisible(on);
-			toggle->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
-		});
+		CreateYouTubePart(outer, youtubeState);
+
 		connect(title, &QLineEdit::textChanged, this, [this]() { UpdateState(); });
 		connect(title, &QLineEdit::returnPressed, this, [this]() { Apply(); });
 		connect(category, &QLineEdit::textChanged, this, [this]() { UpdateState(); });
@@ -472,9 +445,6 @@ public:
 			[this]() { UpdateState(); });
 		connect(favourite, &QToolButton::clicked, this, [this]() { ToggleFavourite(); });
 		connect(listMenu, &QMenu::aboutToShow, this, [this]() { FillListMenu(); });
-		connect(youtubeCategory, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
-		connect(youtubePrivacy, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
-		connect(autoPrivacy, &QComboBox::activated, this, [this]() { SetAutoPrivacy(); });
 		connect(presetBox, &QComboBox::activated, this, [this](int index) { UsePreset(index); });
 		connect(presetSave, &QPushButton::clicked, this, [this]() { SavePreset(); });
 		connect(presetDelete, &QPushButton::clicked, this, [this]() { DeletePreset(); });
@@ -501,7 +471,7 @@ public:
 				if (id != requestId)
 					return;
 				requestId.clear();
-				ShowResults(results);
+				ShowResults(results, youtubeRequest ? youtubeResult : result);
 				Remember(results);
 				RememberPrivacy(results);
 				UpdateState();
@@ -511,7 +481,8 @@ public:
 			if (id != requestId)
 				return;
 			requestId.clear();
-			result->setText(QStringLiteral("<span style=\"color:#ff6060\">%1</span>").arg(Esc(error)));
+			(youtubeRequest ? youtubeResult : result)
+				->setText(QStringLiteral("<span style=\"color:#ff6060\">%1</span>").arg(Esc(error)));
 			UpdateState();
 		});
 		connect(bot, &StreamerBot::BroadcastReported, this, &StreamInfoEditor::OnBroadcast);
@@ -528,12 +499,197 @@ public:
 	}
 
 private:
+	/* The platforms of the upper part; YouTube has its own */
+	static constexpr int TopPlatforms[] = {PlatformTwitch, PlatformKick};
+
+	/* A heading that folds the part below it */
+	QToolButton *AddPart(QVBoxLayout *outer, const QString &heading, QWidget *&part)
+	{
+		auto *button = new QToolButton(this);
+		button->setText(heading);
+		button->setCheckable(true);
+		button->setChecked(true);
+		button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+		button->setArrowType(Qt::DownArrow);
+		button->setAutoRaise(true);
+		button->setStyleSheet(QStringLiteral("QToolButton { font-weight: bold; border: none; }"));
+		outer->addWidget(button);
+		part = new QWidget(this);
+		auto *layout = new QVBoxLayout(part);
+		layout->setContentsMargins(0, 0, 0, 0);
+		layout->setSpacing(6);
+		outer->addWidget(part);
+		QWidget *content = part;
+		connect(button, &QToolButton::toggled, content, [button, content](bool on) {
+			content->setVisible(on);
+			button->setArrowType(on ? Qt::DownArrow : Qt::RightArrow);
+		});
+		return button;
+	}
+
+	static QLabel *AddResult(QWidget *part)
+	{
+		auto *label = new QLabel(part);
+		label->setWordWrap(true);
+		label->setTextFormat(Qt::RichText);
+		label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+		part->layout()->addWidget(label);
+		return label;
+	}
+
+	static QLabel *Counter(QWidget *parent, const QString &widest)
+	{
+		auto *label = new QLabel(parent);
+		label->setMinimumWidth(label->fontMetrics().horizontalAdvance(widest));
+		label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		return label;
+	}
+
+	static void ShowCount(QLabel *label, qsizetype length, int limit)
+	{
+		label->setText(limit > 0 ? QStringLiteral("%1 / %2").arg(length).arg(limit) : QString::number(length));
+		label->setStyleSheet(limit > 0 && length > limit ? QStringLiteral("color: #ff6060; font-weight: bold;")
+								 : QString());
+	}
+
+	void CreateYouTubePart(QVBoxLayout *outer, QWidget *state)
+	{
+		youtubePart = new QWidget(this);
+		auto *partLayout = new QVBoxLayout(youtubePart);
+		partLayout->setContentsMargins(0, 8, 0, 0);
+		partLayout->setSpacing(4);
+		auto *line = new QFrame(youtubePart);
+		line->setFrameShape(QFrame::HLine);
+		line->setStyleSheet(QStringLiteral("color: #555;"));
+		partLayout->addWidget(line);
+		partLayout->addWidget(state);
+		QWidget *part = nullptr;
+		AddPart(partLayout, T("Info.EditYouTube"), part);
+		outer->addWidget(youtubePart);
+
+		youtubeForm = new QWidget(part);
+		auto *form = new QFormLayout(youtubeForm);
+		form->setContentsMargins(0, 0, 0, 0);
+
+		auto *titleRow = new QHBoxLayout();
+		youtubeTitle = new QLineEdit(youtubeForm);
+		youtubeTitle->setClearButtonEnabled(true);
+		youtubeTitle->setPlaceholderText(T("Info.EmptyUnchanged"));
+		AddEmojiPicker(youtubeTitle);
+		youtubeCounter = Counter(youtubeForm, QStringLiteral("0000 / 0000"));
+		titleRow->addWidget(youtubeTitle, 1);
+		titleRow->addWidget(youtubeCounter);
+		form->addRow(T("Info.Title"), titleRow);
+		sameTitle = new QCheckBox(T("Info.SameTitle"), youtubeForm);
+		sameTitle->setToolTip(T("Info.SameTitleTip"));
+		sameTitle->setChecked(true);
+		form->addRow(QString(), sameTitle);
+
+		auto *descriptionRow = new QHBoxLayout();
+		description = new QPlainTextEdit(youtubeForm);
+		description->setTabChangesFocus(true);
+		description->setPlaceholderText(T("Info.EmptyUnchanged"));
+		description->setFixedHeight(description->fontMetrics().lineSpacing() * 5 + 16);
+		auto *descriptionSide = new QVBoxLayout();
+		auto *smiley = new QToolButton(youtubeForm);
+		AddEmojiPicker(description, smiley, YouTubeDescriptionMax);
+		descriptionCounter = Counter(youtubeForm, QStringLiteral("0000 / 0000"));
+		descriptionSide->addWidget(smiley, 0, Qt::AlignRight);
+		descriptionSide->addStretch(1);
+		descriptionSide->addWidget(descriptionCounter);
+		descriptionRow->addWidget(description, 1);
+		descriptionRow->addLayout(descriptionSide);
+		form->addRow(T("Info.Description"), descriptionRow);
+		characterNote = new QLabel(T("Info.YouTubeCharacters"), youtubeForm);
+		characterNote->setWordWrap(true);
+		characterNote->setStyleSheet(QStringLiteral("color: #ffc040;"));
+		form->addRow(QString(), characterNote);
+
+		/* Visibility of the current stream, and of every new one */
+		youtubePrivacy = new SteadyComboBox(youtubeForm);
+		youtubePrivacy->addItem(T("Info.Unchanged"), QString());
+		autoPrivacy = new SteadyComboBox(youtubeForm);
+		autoPrivacy->addItem(T("Info.AutoPrivacyOff"), QString());
+		for (const char *privacy : Privacies) {
+			const QString value = QString::fromLatin1(privacy);
+			youtubePrivacy->addItem(PrivacyName(value), value);
+			autoPrivacy->addItem(T("Info.AutoPrivacyAlways").arg(PrivacyName(value)), value);
+		}
+		form->addRow(T("Info.Privacy"), youtubePrivacy);
+		form->addRow(T("Info.AutoPrivacy"), autoPrivacy);
+		autoPrivacyNote = new QLabel(T("Info.AutoPrivacyNote"), youtubeForm);
+		autoPrivacyNote->setWordWrap(true);
+		autoPrivacyNote->setStyleSheet(QStringLiteral("color: #aaa;"));
+		form->addRow(QString(), autoPrivacyNote);
+
+		youtubeCategory = new SteadyComboBox(youtubeForm);
+		youtubeCategory->addItem(T("Info.Unchanged"), QString());
+		/* Names as YouTube's API knows them (Streamer.bot sets the category by name) */
+		for (const char *name :
+		     {"Gaming", "Entertainment", "People & Blogs", "Music", "Education", "Science & Technology",
+		      "Howto & Style", "Comedy", "Sports", "Film & Animation", "Autos & Vehicles", "Pets & Animals",
+		      "Travel & Events", "News & Politics", "Nonprofits & Activism"})
+			youtubeCategory->addItem(QString::fromUtf8(name), QString::fromUtf8(name));
+		form->addRow(T("Info.Category"), youtubeCategory);
+		part->layout()->addWidget(youtubeForm);
+
+		/* What neither Streamer.bot nor (partly) YouTube's API can change */
+		auto *studioRow = new QHBoxLayout();
+		auto *studioNote = new QLabel(T("Info.StudioNote"), part);
+		studioNote->setWordWrap(true);
+		studioNote->setStyleSheet(QStringLiteral("color: #aaa;"));
+		auto *studio = new QPushButton(T("Info.StudioOpen"), part);
+		studio->setToolTip(T("Info.StudioTip"));
+		studioRow->addWidget(studioNote, 1);
+		studioRow->addWidget(studio);
+		static_cast<QVBoxLayout *>(part->layout())->addLayout(studioRow);
+
+		auto *buttons = new QHBoxLayout();
+		youtubeTakeCurrent = new QPushButton(T("Info.TakeCurrent"), part);
+		youtubeApply = new QPushButton(T("Info.ApplyYouTube"), part);
+		buttons->addWidget(youtubeTakeCurrent);
+		buttons->addStretch(1);
+		buttons->addWidget(youtubeApply);
+		static_cast<QVBoxLayout *>(part->layout())->addLayout(buttons);
+		youtubeResult = AddResult(part);
+
+		connect(youtubeTitle, &QLineEdit::textEdited, this, [this]() { UpdateState(); });
+		connect(youtubeTitle, &QLineEdit::textChanged, this, [this]() { UpdateState(); });
+		connect(youtubeTitle, &QLineEdit::returnPressed, this, [this]() { ApplyYouTube(); });
+		connect(sameTitle, &QCheckBox::toggled, this, [this](bool on) {
+			/* The title of its own comes back when the tick goes */
+			if (on)
+				keptTitle = youtubeTitle->text();
+			else if (!keptTitle.isEmpty())
+				youtubeTitle->setText(keptTitle);
+			UpdateState();
+		});
+		connect(description, &QPlainTextEdit::textChanged, this, [this]() { UpdateState(); });
+		connect(youtubePrivacy, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
+		connect(youtubeCategory, &QComboBox::currentIndexChanged, this, [this]() { UpdateState(); });
+		connect(autoPrivacy, &QComboBox::activated, this, [this]() { SetAutoPrivacy(); });
+		connect(studio, &QPushButton::clicked, this, []() { OpenStudio(); });
+		connect(youtubeTakeCurrent, &QPushButton::clicked, this, [this]() { TakeCurrentYouTube(); });
+		connect(youtubeApply, &QPushButton::clicked, this, [this]() { ApplyYouTube(); });
+	}
+
+	/* The control room of the stream Streamer.bot knows, otherwise of the channel */
+	static void OpenStudio()
+	{
+		static const QRegularExpression valid(QStringLiteral("^[A-Za-z0-9_-]+$"));
+		const QString id = CurrentBroadcast();
+		QDesktopServices::openUrl(
+			QUrl(valid.match(id).hasMatch()
+				     ? QStringLiteral("https://studio.youtube.com/video/%1/livestreaming").arg(id)
+				     : QStringLiteral("https://www.youtube.com/live_dashboard")));
+	}
+
 	/* Longest title a platform takes (0: no limit known) */
 	static int Limit(int platform)
 	{
 		switch (platform) {
 		case PlatformYouTube:
-			return 100;
+			return YouTubeTitleMax;
 		case PlatformTwitch:
 			return 140;
 		default:
@@ -541,9 +697,17 @@ private:
 		}
 	}
 
-	bool Covered(int p) const { return StreamerBot::Instance()->Covers(p); }
+	static bool Covered(int p) { return StreamerBot::Instance()->Covers(p); }
 
 	bool Ticked(int p) const { return Covered(p) && ticks[p]->isChecked(); }
+
+	/* Twitch or Kick are there, so there is a title above to take over */
+	static bool TopCovered() { return Covered(PlatformTwitch) || Covered(PlatformKick); }
+
+	/* YouTube takes the title of the upper part */
+	bool SameTitle() const { return Covered(PlatformYouTube) && TopCovered() && sameTitle->isChecked(); }
+
+	QString YouTubeTitle() const { return (SameTitle() ? title->text() : youtubeTitle->text()).trimmed(); }
 
 	QString TitleFor(int p) const
 	{
@@ -551,10 +715,23 @@ private:
 		return own.isEmpty() ? title->text().trimmed() : own;
 	}
 
-	/* Visibility chosen for the current YouTube stream (empty: unchanged) */
+	/* Chosen for the current YouTube stream (empty: unchanged) */
 	QString Privacy() const
 	{
-		return StreamerBot::Instance()->CanSetPrivacy() ? youtubePrivacy->currentData().toString() : QString();
+		return StreamerBot::Instance()->CanEditYouTube() ? youtubePrivacy->currentData().toString() : QString();
+	}
+
+	QString Description() const
+	{
+		return StreamerBot::Instance()->CanEditYouTube() ? description->toPlainText().trimmed() : QString();
+	}
+
+	static StreamInfoEntry Entry(int platform)
+	{
+		for (const StreamInfoEntry &e : ChatHub::Instance()->Info())
+			if (e.platform == platform)
+				return e;
+		return StreamInfoEntry();
 	}
 
 	/* Action there, but older than the one in this DragonCast */
@@ -570,79 +747,101 @@ private:
 		StreamerBot *bot = StreamerBot::Instance();
 		const bool installed = bot->Action() == StreamerBot::ActionInstalled;
 		const bool outdated = Outdated();
+		const bool busy = !requestId.isEmpty();
+		const bool usable = bot->Ready() && installed && !busy;
+		const QString why = !bot->Ready() ? T("Info.NotConnected")
+				    : !installed  ? T("Info.ActionMissingShort")
+						  : QString();
 		missing->setVisible(bot->Ready() && (bot->Action() == StreamerBot::ActionMissing || outdated));
 		missingText->setText(outdated ? T("Info.ActionOutdated") : T("Info.ActionMissing"));
 		if (installed && !outdated)
 			copied->hide();
+		noPlatform->setVisible(bot->Ready() && !TopCovered() && !Covered(PlatformYouTube));
+		presetBar->setEnabled(usable);
+		presetDelete->setEnabled(presetBox->currentIndex() > 0);
 
-		bool anyCovered = false, anyTicked = false;
-		for (int p = 0; p < PlatformCount; p++) {
-			ticks[p]->setVisible(Covered(p));
-			ownTitles[p]->setVisible(Covered(p));
-			ownTitles[p]->setEnabled(Ticked(p));
-			anyCovered = anyCovered || Covered(p);
-			anyTicked = anyTicked || Ticked(p);
-		}
-		platformBox->setVisible(anyCovered);
-		noPlatform->setVisible(bot->Ready() && !anyCovered);
-		youtubeLabel->setVisible(Covered(PlatformYouTube));
-		youtubeCategory->setVisible(Covered(PlatformYouTube));
-		youtubeCategory->setEnabled(Ticked(PlatformYouTube));
-		const bool canSetPrivacy = bot->CanSetPrivacy();
-		for (QWidget *w : {(QWidget *)privacyLabel, (QWidget *)youtubePrivacy, (QWidget *)autoPrivacyLabel,
-				   (QWidget *)autoPrivacy})
-			w->setVisible(Covered(PlatformYouTube));
-		youtubePrivacy->setEnabled(Ticked(PlatformYouTube) && canSetPrivacy);
-		autoPrivacy->setEnabled(canSetPrivacy);
-		youtubePrivacy->setToolTip(canSetPrivacy ? T("Info.PrivacyTip") : T("Info.PrivacyOutdated"));
-		autoPrivacy->setToolTip(canSetPrivacy ? T("Info.AutoPrivacyTip") : T("Info.PrivacyOutdated"));
-		autoPrivacyNote->setVisible(Covered(PlatformYouTube) && !store.autoPrivacy.isEmpty());
-		category->setPlaceholderText(bot->CanSearch() ? T("Info.CategorySearchHint") : T("Info.CategoryHint"));
+		UpdateTop(usable);
+		UpdateYouTube(usable);
+		for (QPushButton *button : {apply, youtubeApply})
+			button->setToolTip(why);
+		apply->setText(busy && !youtubeRequest ? T("Info.Sending") : T("Info.Apply"));
+		youtubeApply->setText(busy && youtubeRequest ? T("Info.Sending") : T("Info.ApplyYouTube"));
+	}
 
+	/* Twitch and Kick */
+	void UpdateTop(bool usable)
+	{
+		const bool shown = TopCovered() || !Covered(PlatformYouTube);
+		toggle->setVisible(shown);
+		body->setVisible(shown && toggle->isChecked());
+		platformBox->setVisible(TopCovered());
+		category->setPlaceholderText(StreamerBot::Instance()->CanSearch() ? T("Info.CategorySearchHint")
+										  : T("Info.CategoryHint"));
 		const QString name = category->text().trimmed();
 		const bool isFavourite = !name.isEmpty() && IndexOf(store.favourites, name) >= 0;
 		favourite->setEnabled(!name.isEmpty());
 		favourite->setText(isFavourite ? QStringLiteral("★") : QStringLiteral("☆"));
 		favourite->setToolTip(isFavourite ? T("Info.Unfavourite") : T("Info.Favourite"));
-		presetDelete->setEnabled(presetBox->currentIndex() > 0);
 
 		/* Counter: the tightest limit among the platforms that use this title */
-		const int length = (int)title->text().trimmed().size();
-		int limit = 0;
-		for (int p = 0; p < PlatformCount; p++)
-			if (Ticked(p) && ownTitles[p]->text().trimmed().isEmpty() && Limit(p) > 0)
-				limit = limit == 0 ? Limit(p) : std::min(limit, Limit(p));
-		const bool tooLong = limit > 0 && length > limit;
-		counter->setText(limit > 0 ? QStringLiteral("%1 / %2").arg(length).arg(limit)
-					   : QString::number(length));
-		counter->setStyleSheet(tooLong ? QStringLiteral("color: #ff6060; font-weight: bold;") : QString());
-
-		bool somethingToDo = false;
-		for (int p = 0; p < PlatformCount; p++) {
+		int limit = SameTitle() ? YouTubeTitleMax : 0;
+		bool somethingToDo = false, somethingToTake = false;
+		for (int p : TopPlatforms) {
+			ticks[p]->setVisible(Covered(p));
+			ownTitles[p]->setVisible(Covered(p));
+			ownTitles[p]->setEnabled(Ticked(p));
+			const StreamInfoEntry e = Entry(p);
+			somethingToTake = somethingToTake || !e.title.isEmpty() || !e.categoryName.isEmpty();
 			if (!Ticked(p))
 				continue;
-			if (!TitleFor(p).isEmpty())
-				somethingToDo = true;
-			if (p == PlatformYouTube ? !youtubeCategory->currentData().toString().isEmpty()
-						 : !name.isEmpty())
-				somethingToDo = true;
-			if (p == PlatformYouTube && !Privacy().isEmpty())
-				somethingToDo = true;
+			if (ownTitles[p]->text().trimmed().isEmpty() && Limit(p) > 0)
+				limit = limit == 0 ? Limit(p) : std::min(limit, Limit(p));
+			somethingToDo = somethingToDo || !TitleFor(p).isEmpty() || !name.isEmpty();
 		}
+		const qsizetype length = title->text().trimmed().size();
+		ShowCount(counter, length, limit);
+		form->setEnabled(usable);
+		platformBox->setEnabled(usable);
+		takeCurrent->setEnabled(usable && somethingToTake);
+		apply->setEnabled(usable && somethingToDo && (limit == 0 || length <= limit));
+	}
 
-		const bool busy = !requestId.isEmpty();
-		const bool usable = bot->Ready() && installed;
-		form->setEnabled(usable && !busy);
-		platformBox->setEnabled(usable && !busy);
-		takeCurrent->setEnabled(usable && !busy && !ChatHub::Instance()->Info().isEmpty());
-		apply->setEnabled(usable && !busy && anyTicked && somethingToDo && !tooLong);
-		apply->setText(busy ? T("Info.Sending") : T("Info.Apply"));
-		if (!bot->Ready())
-			apply->setToolTip(T("Info.NotConnected"));
-		else if (!installed)
-			apply->setToolTip(T("Info.ActionMissingShort"));
-		else
-			apply->setToolTip(QString());
+	void UpdateYouTube(bool usable)
+	{
+		youtubePart->setVisible(Covered(PlatformYouTube));
+		const bool same = SameTitle();
+		sameTitle->setVisible(TopCovered());
+		youtubeTitle->setEnabled(!same);
+		{
+			/* Longer ones are shown in full and counted, not cut */
+			const QSignalBlocker block(youtubeTitle);
+			youtubeTitle->setMaxLength(same ? 32767 : YouTubeTitleMax);
+			if (same && youtubeTitle->text() != title->text())
+				youtubeTitle->setText(title->text());
+		}
+		const QString wantedTitle = YouTubeTitle(), text = description->toPlainText().trimmed();
+		ShowCount(youtubeCounter, wantedTitle.size(), YouTubeTitleMax);
+		ShowCount(descriptionCounter, text.size(), YouTubeDescriptionMax);
+		static const QRegularExpression refused(QStringLiteral("[<>]"));
+		characterNote->setVisible(wantedTitle.contains(refused) || text.contains(refused));
+
+		const bool details = StreamerBot::Instance()->CanEditYouTube();
+		const QString old = details ? QString() : T("Info.PrivacyOutdated");
+		description->setEnabled(details);
+		description->setToolTip(old);
+		youtubePrivacy->setEnabled(details);
+		youtubePrivacy->setToolTip(details ? T("Info.PrivacyTip") : old);
+		autoPrivacy->setEnabled(details);
+		autoPrivacy->setToolTip(details ? T("Info.AutoPrivacyTip") : old);
+		autoPrivacyNote->setVisible(!store.autoPrivacy.isEmpty());
+
+		const StreamInfoEntry e = Entry(PlatformYouTube);
+		youtubeForm->setEnabled(usable);
+		youtubeTakeCurrent->setEnabled(usable && (!e.title.isEmpty() || !e.categoryName.isEmpty()));
+		youtubeApply->setEnabled(usable && wantedTitle.size() <= YouTubeTitleMax &&
+					 text.size() <= YouTubeDescriptionMax &&
+					 (!wantedTitle.isEmpty() || !Description().isEmpty() || !Privacy().isEmpty() ||
+					  !youtubeCategory->currentData().toString().isEmpty()));
 	}
 
 	void CopyImport()
@@ -877,13 +1076,7 @@ private:
 		store.Save();
 	}
 
-	static QString CurrentBroadcast()
-	{
-		for (const StreamInfoEntry &e : ChatHub::Instance()->Info())
-			if (e.platform == PlatformYouTube)
-				return e.key;
-		return QString();
-	}
+	static QString CurrentBroadcast() { return Entry(PlatformYouTube).key; }
 
 	/* Counts from the next new stream on: choosing it must not publish the one waiting now */
 	void SetAutoPrivacy()
@@ -898,7 +1091,7 @@ private:
 	{
 		StreamerBot *bot = StreamerBot::Instance();
 		if (store.autoPrivacy.isEmpty() || privacy.isEmpty() || status == QLatin1String("complete") ||
-		    store.autoHandled.contains(broadcast) || !bot->CanSetPrivacy())
+		    store.autoHandled.contains(broadcast) || !bot->CanEditYouTube())
 			return;
 		if (privacy == store.autoPrivacy) {
 			Handled(broadcast);
@@ -935,7 +1128,7 @@ private:
 		const QString error = r.value(QStringLiteral("error")).toString();
 		if (!error.isEmpty())
 			line += QStringLiteral(" <span style=\"color:#aaa\">(%1)</span>").arg(Esc(error));
-		result->setText(line);
+		youtubeResult->setText(line);
 	}
 
 	/* Chosen by hand: the automatic one leaves this stream alone from now on, and the
@@ -986,11 +1179,14 @@ private:
 		const int yt = youtubeCategory->findData(p.youtubeCategory);
 		youtubeCategory->setCurrentIndex(yt > 0 ? yt : 0);
 		youtubePrivacy->setCurrentIndex(std::max(0, youtubePrivacy->findData(p.youtubePrivacy)));
-		for (int i = 0; i < PlatformCount; i++) {
+		for (int i : TopPlatforms) {
 			ownTitles[i]->setText(p.ownTitles[i]);
 			ticks[i]->setChecked(p.platforms[i]);
 		}
+		description->setPlainText(p.youtubeDescription);
+		SetYouTubeTitle(p.youtubeSameTitle, p.ownTitles[PlatformYouTube]);
 		result->clear();
+		youtubeResult->clear();
 		UpdateState();
 	}
 
@@ -1017,10 +1213,14 @@ private:
 		p.category = Known(category->text());
 		p.youtubeCategory = youtubeCategory->currentData().toString();
 		p.youtubePrivacy = youtubePrivacy->currentData().toString();
-		for (int i = 0; i < PlatformCount; i++) {
+		for (int i : TopPlatforms) {
 			p.ownTitles[i] = ownTitles[i]->text();
 			p.platforms[i] = ticks[i]->isChecked();
 		}
+		p.youtubeDescription = description->toPlainText();
+		p.youtubeSameTitle = sameTitle->isChecked();
+		if (!p.youtubeSameTitle)
+			p.ownTitles[PlatformYouTube] = youtubeTitle->text();
 		if (existing >= 0)
 			store.presets[existing] = p;
 		else
@@ -1045,37 +1245,60 @@ private:
 		UpdateState();
 	}
 
+	void SetYouTubeTitle(bool same, const QString &text)
+	{
+		sameTitle->setChecked(same);
+		keptTitle = same ? QString() : text;
+		if (!same)
+			youtubeTitle->setText(text);
+		UpdateState();
+	}
+
 	/* ---- Current values, sending, results ---- */
 
-	/* Fills the fields with what the platforms show now. Not the visibility: taken over
-	 * as "private", the next change of the title would hide a stream made public since */
+	/* Fills the fields with what Twitch and Kick show now */
 	void TakeCurrent()
 	{
-		const QList<StreamInfoEntry> entries = ChatHub::Instance()->Info();
 		QString mainTitle, mainCategory;
-		for (int p : {PlatformTwitch, PlatformKick, PlatformYouTube})
-			for (const StreamInfoEntry &e : entries)
-				if (e.platform == p) {
-					if (mainTitle.isEmpty())
-						mainTitle = e.title;
-					if (mainCategory.isEmpty() && p != PlatformYouTube)
-						mainCategory = e.categoryName;
-				}
+		for (int p : TopPlatforms) {
+			const StreamInfoEntry e = Entry(p);
+			if (mainTitle.isEmpty())
+				mainTitle = e.title;
+			if (mainCategory.isEmpty())
+				mainCategory = e.categoryName;
+		}
 		title->setText(mainTitle);
 		category->setText(mainCategory);
-		for (int p = 0; p < PlatformCount; p++)
-			ownTitles[p]->clear();
-		for (const StreamInfoEntry &e : entries) {
-			if (!e.title.isEmpty() && e.title != mainTitle)
-				ownTitles[e.platform]->setText(e.title);
-			if (e.platform == PlatformYouTube) {
-				const int index = youtubeCategory->findData(e.categoryName);
-				youtubeCategory->setCurrentIndex(index > 0 ? index : 0);
-			}
+		for (int p : TopPlatforms) {
+			const StreamInfoEntry e = Entry(p);
+			ownTitles[p]->setText(e.title == mainTitle ? QString() : e.title);
 		}
 		result->clear();
 	}
 
+	/* The same for YouTube. Not the visibility: taken over as "private", the next
+	 * change of the title would hide a stream made public since */
+	void TakeCurrentYouTube()
+	{
+		const StreamInfoEntry e = Entry(PlatformYouTube);
+		SetYouTubeTitle(!e.title.isEmpty() && e.title == title->text().trimmed(), e.title);
+		description->setPlainText(e.description);
+		youtubeCategory->setCurrentIndex(std::max(0, youtubeCategory->findData(e.categoryName)));
+		youtubeResult->clear();
+	}
+
+	void Send(const StreamerBot::InfoChange &change, bool youtubeOnly)
+	{
+		youtubeRequest = youtubeOnly;
+		requestId = StreamerBot::Instance()->ChangeInfo(change);
+		(youtubeOnly ? youtubeResult : result)
+			->setText(requestId.isEmpty() ? QStringLiteral("<span style=\"color:#ff6060\">%1</span>")
+								.arg(Esc(T("Info.NotConnected")))
+						      : QString());
+		UpdateState();
+	}
+
+	/* Twitch and Kick, and YouTube's title when it is the same */
 	void Apply()
 	{
 		if (!apply->isEnabled())
@@ -1083,22 +1306,30 @@ private:
 		StreamerBot::InfoChange change;
 		change.title = title->text();
 		change.category = category->text();
-		change.youtubeCategory = youtubeCategory->currentData().toString();
-		if (Ticked(PlatformYouTube))
-			change.youtubePrivacy = Privacy();
-		for (int p = 0; p < PlatformCount; p++) {
+		for (int p : TopPlatforms) {
 			change.platforms[p] = Ticked(p);
 			change.ownTitle[p] = ownTitles[p]->text();
 		}
+		change.platforms[PlatformYouTube] = SameTitle() && !change.title.trimmed().isEmpty();
 		/* Picked from Twitch's list: set by id, so the right one is found for sure */
 		sentCategory = Known(change.category);
 		if (Ticked(PlatformTwitch))
 			change.twitchCategoryId = sentCategory.id;
-		requestId = StreamerBot::Instance()->ChangeInfo(change);
-		result->setText(requestId.isEmpty() ? QStringLiteral("<span style=\"color:#ff6060\">%1</span>")
-							      .arg(Esc(T("Info.NotConnected")))
-						    : QString());
-		UpdateState();
+		Send(change, false);
+	}
+
+	void ApplyYouTube()
+	{
+		if (!youtubeApply->isEnabled())
+			return;
+		StreamerBot::InfoChange change;
+		change.platforms[PlatformYouTube] = true;
+		change.title = YouTubeTitle();
+		change.youtubeCategory = youtubeCategory->currentData().toString();
+		change.youtubeDescription = Description();
+		change.youtubePrivacy = Privacy();
+		sentCategory = CategoryEntry();
+		Send(change, true);
 	}
 
 	static QString Status(const QString &status)
@@ -1111,7 +1342,7 @@ private:
 		return QStringLiteral("<span style=\"color:#ff6060\">%1</span>").arg(Esc(T(key)));
 	}
 
-	void ShowResults(const QJsonObject &results)
+	void ShowResults(const QJsonObject &results, QLabel *where)
 	{
 		static const int order[PlatformCount] = {PlatformTwitch, PlatformKick, PlatformYouTube};
 		QStringList lines;
@@ -1132,9 +1363,12 @@ private:
 				parts << c;
 			}
 			/* Not reported at all by an action older than version 3 */
-			const QString privacyStatus =
-				r.value(QStringLiteral("privacy")).toString(QStringLiteral("skipped"));
-			if (privacyStatus != QLatin1String("skipped"))
+			const QString skipped = QStringLiteral("skipped");
+			const QString descriptionStatus = r.value(QStringLiteral("description")).toString(skipped);
+			const QString privacyStatus = r.value(QStringLiteral("privacy")).toString(skipped);
+			if (descriptionStatus != skipped)
+				parts << T("Info.ResultDescription").arg(Status(descriptionStatus));
+			if (privacyStatus != skipped)
 				parts << T("Info.ResultPrivacy").arg(Status(privacyStatus));
 			QString line = QStringLiteral("<b style=\"color:%1\">%2</b>: %3")
 					       .arg(AccountManager::Color(p).lighter(130).name(),
@@ -1146,15 +1380,17 @@ private:
 				line += QStringLiteral(" <span style=\"color:#aaa\">(%1)</span>").arg(Esc(error));
 			lines << line;
 		}
-		result->setText(lines.isEmpty() ? Esc(T("Info.NoPlatform")) : lines.join(QStringLiteral("<br>")));
+		where->setText(lines.isEmpty() ? Esc(T("Info.NoPlatform")) : lines.join(QStringLiteral("<br>")));
 	}
 
+	QVBoxLayout *top;
 	QToolButton *toggle;
 	QWidget *body;
 	QWidget *missing;
 	QLabel *missingText;
 	QLabel *copied;
 	QWidget *form;
+	QWidget *presetBar;
 	QComboBox *presetBox;
 	QPushButton *presetSave;
 	QPushButton *presetDelete;
@@ -1167,26 +1403,39 @@ private:
 	QToolButton *listButton;
 	QMenu *listMenu;
 	QLabel *searchNote;
-	QLabel *youtubeLabel;
-	QComboBox *youtubeCategory;
-	QLabel *privacyLabel;
-	QComboBox *youtubePrivacy;
-	QLabel *autoPrivacyLabel;
-	QComboBox *autoPrivacy;
-	QLabel *autoPrivacyNote;
 	QWidget *platformBox;
-	QCheckBox *ticks[PlatformCount];
-	QLineEdit *ownTitles[PlatformCount];
+	/* Only those of TopPlatforms */
+	QCheckBox *ticks[PlatformCount] = {};
+	QLineEdit *ownTitles[PlatformCount] = {};
 	QLabel *noPlatform;
 	QPushButton *takeCurrent;
 	QPushButton *apply;
 	QLabel *result;
+
+	QWidget *youtubePart;
+	QWidget *youtubeForm;
+	QLineEdit *youtubeTitle;
+	QLabel *youtubeCounter;
+	QCheckBox *sameTitle;
+	QString keptTitle;
+	QPlainTextEdit *description;
+	QLabel *descriptionCounter;
+	QLabel *characterNote;
+	QComboBox *youtubePrivacy;
+	QComboBox *autoPrivacy;
+	QLabel *autoPrivacyNote;
+	QComboBox *youtubeCategory;
+	QPushButton *youtubeTakeCurrent;
+	QPushButton *youtubeApply;
+	QLabel *youtubeResult;
 
 	InfoStore store;
 	QString storeFile;
 	/* The change waiting for Streamer.bot's answer, and its category */
 	QString requestId;
 	CategoryEntry sentCategory;
+	/* Sent from the YouTube part: its answer belongs there */
+	bool youtubeRequest = false;
 	/* New YouTube streams being changed, by request id, and tries per stream */
 	QHash<QString, AutoRequest> autoRequests;
 	QHash<QString, int> autoTries;
@@ -1199,7 +1448,7 @@ private:
 	QSet<QString> loading;
 };
 
-QWidget *CreateStreamInfoEditor(QWidget *parent)
+QWidget *CreateStreamInfoEditor(QWidget *parent, QWidget *youtubeState)
 {
-	return new StreamInfoEditor(parent);
+	return new StreamInfoEditor(parent, youtubeState);
 }

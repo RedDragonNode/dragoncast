@@ -681,10 +681,12 @@ bool StreamerBot::SetBroadcast(const QJsonObject &data)
 	if (e.key != id) {
 		e.title.clear();
 		e.categoryName.clear();
+		e.description.clear();
 		e.privacy.clear();
 	}
 	e.key = id;
 	const QString title = b.value(QStringLiteral("title")).toString();
+	const QString description = b.value(QStringLiteral("description")).toString();
 	const QString category = YouTubeCategoryName(b.value(QStringLiteral("categoryId")).toString());
 	const QString privacy = b.value(QStringLiteral("privacy")).toString().toLower();
 	const QString state = b.value(QStringLiteral("status")).toString();
@@ -692,6 +694,8 @@ bool StreamerBot::SetBroadcast(const QJsonObject &data)
 		e.title = title;
 	if (!category.isEmpty())
 		e.categoryName = category;
+	if (!description.isEmpty())
+		e.description = description;
 	if (!privacy.isEmpty())
 		e.privacy = privacy;
 	if (state == QLatin1String("live")) {
@@ -733,7 +737,7 @@ bool StreamerBot::CanSearch() const
 	return ready && action == ActionInstalled && actionVersion >= 2 && Covers(PlatformTwitch);
 }
 
-bool StreamerBot::CanSetPrivacy() const
+bool StreamerBot::CanEditYouTube() const
 {
 	return ready && action == ActionInstalled && actionVersion >= 3 && Covers(PlatformYouTube);
 }
@@ -785,6 +789,7 @@ QString StreamerBot::ChangeInfo(const InfoChange &change)
 	QJsonObject args{{QStringLiteral("dcTitle"), change.title.trimmed()},
 			 {QStringLiteral("dcCategory"), change.category.trimmed()},
 			 {QStringLiteral("dcYouTubeCategory"), change.youtubeCategory.trimmed()},
+			 {QStringLiteral("dcYouTubeDescription"), change.youtubeDescription.trimmed()},
 			 {QStringLiteral("dcYouTubePrivacy"), change.youtubePrivacy},
 			 {QStringLiteral("dcYouTubeId"), change.youtubeId}};
 	static const char *names[PlatformCount] = {"Twitch", "YouTube", "Kick"};
@@ -867,14 +872,18 @@ void StreamerBot::OnCustom(const QJsonObject &data)
 	StreamInfoEntry &youtube = info[PlatformYouTube];
 	if (privacy == QLatin1String("ok") && (change.youtubeId.isEmpty() || change.youtubeId == youtube.key))
 		youtube.privacy = change.youtubePrivacy;
+	if (results.value(PlatformKey(PlatformYouTube)).toObject().value(QStringLiteral("description")).toString() ==
+	    QLatin1String("ok"))
+		youtube.description = change.youtubeDescription.trimmed();
 
 	/* Statuses only, never the title itself */
 	QStringList summary;
 	for (auto it = results.begin(); it != results.end(); ++it) {
 		const QJsonObject r = it.value().toObject();
-		summary << QStringLiteral("%1 title=%2 category=%3 privacy=%4%5")
+		summary << QStringLiteral("%1 title=%2 category=%3 description=%4 privacy=%5%6")
 				   .arg(it.key(), r.value(QStringLiteral("title")).toString(),
 					r.value(QStringLiteral("category")).toString(),
+					r.value(QStringLiteral("description")).toString(QStringLiteral("skipped")),
 					r.value(QStringLiteral("privacy")).toString(QStringLiteral("skipped")),
 					r.value(QStringLiteral("error")).toString().isEmpty()
 						? QString()

@@ -280,7 +280,10 @@ StreamInfoDock::StreamInfoDock(std::function<void()> openSettings, QWidget *pare
 	rows->setContentsMargins(0, 0, 0, 0);
 	innerLayout->addLayout(rows);
 	/* In the scroll area too, so a small dock still reaches the results */
-	innerLayout->addWidget(CreateStreamInfoEditor(inner));
+	auto *youtubeState = new QWidget(inner);
+	youtubeRows = new QVBoxLayout(youtubeState);
+	youtubeRows->setContentsMargins(0, 0, 0, 0);
+	innerLayout->addWidget(CreateStreamInfoEditor(inner, youtubeState));
 	innerLayout->addStretch(1);
 	scroll->setWidget(inner);
 	contentLayout->addWidget(scroll, 1);
@@ -305,12 +308,15 @@ void StreamInfoDock::Rebuild()
 		keys.insert(key);
 		StreamInfoRow *row = rowByKey.value(key);
 		if (!row) {
-			row = new StreamInfoRow(e, rows->parentWidget());
+			row = new StreamInfoRow(e, this);
 			rowByKey.insert(key, row);
 		} else {
 			row->Update(e);
 		}
-		rows->insertWidget(index++, row);
+		if (e.platform == PlatformYouTube)
+			youtubeRows->addWidget(row);
+		else
+			rows->insertWidget(index++, row);
 	}
 	for (auto it = rowByKey.begin(); it != rowByKey.end();) {
 		if (!keys.contains(it.key())) {

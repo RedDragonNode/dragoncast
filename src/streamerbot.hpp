@@ -59,6 +59,8 @@ public:
 		QString ownCategory[PlatformCount];
 		/* Twitch category id from a search: sets exactly that one (empty: by name) */
 		QString twitchCategoryId;
+		/* YouTube only, empty: unchanged */
+		QString youtubeDescription;
 		/* "public", "unlisted" or "private" (empty: unchanged), and the
 		 * broadcast it is for (empty: the latest one) */
 		QString youtubePrivacy;
@@ -72,8 +74,8 @@ public:
 	static int LatestActionVersion();
 	/* Twitch category search through the action (needs version 2) */
 	bool CanSearch() const;
-	/* Visibility of a YouTube stream through the action (needs version 3) */
-	bool CanSetPrivacy() const;
+	/* Description and visibility of a YouTube stream (action version 3) */
+	bool CanEditYouTube() const;
 	/* Returns the request id of the answer (CategoriesFound), or empty */
 	QString SearchCategories(const QString &query);
 	/* Asks Streamer.bot again whether the action is there */
@@ -84,7 +86,8 @@ public:
 signals:
 	void StatusChanged();
 	void ActionChanged();
-	/* results: platform key ("twitch", "kick", "youtube") -> {title, category, privacy, name, error} */
+	/* results: platform key ("twitch", "kick", "youtube") -> {title, category,
+	 * description, privacy, name, error} */
 	void InfoChangeResult(const QString &requestId, const QJsonObject &results);
 	void InfoChangeFailed(const QString &requestId, const QString &error);
 	/* results: [{id, name, boxArt}]; error empty, "notwitch" or a message */

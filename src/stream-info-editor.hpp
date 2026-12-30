@@ -14,11 +14,11 @@ the Free Software Foundation; either version 2 of the License, or
 
 class QWidget;
 
-/* "Change title, category and visibility" part of the Stream Info dock: title,
- * category with Twitch search, favourites, recent categories, visibility of
- * YouTube streams and presets. Works through
- * the action "DragonCast Stream-Info" in Streamer.bot. */
-QWidget *CreateStreamInfoEditor(QWidget *parent);
+/* The parts of the Stream Info dock that change something: title and category
+ * of Twitch and Kick (with Twitch search, favourites and recent categories), a
+ * part of its own for YouTube with youtubeState on top, and presets for both.
+ * Works through the action "DragonCast Stream-Info" in Streamer.bot. */
+QWidget *CreateStreamInfoEditor(QWidget *parent, QWidget *youtubeState);
 
 /* "Public", "Unlisted" or "Private" in the user's language; empty for anything else */
 QString PrivacyName(const QString &privacy);

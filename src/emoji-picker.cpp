@@ -29,6 +29,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPointer>
 #include <QSaveFile>
 #include <QScreen>
@@ -206,7 +207,11 @@ public:
 
 class EmojiPicker : public QFrame {
 public:
-	EmojiPicker(QLineEdit *field_, QWidget *button_) : QFrame(field_, Qt::Popup), field(field_), smiley(button_)
+	EmojiPicker(QWidget *field_, QWidget *button_, int maxLength_)
+		: QFrame(field_, Qt::Popup),
+		  field(field_),
+		  smiley(button_),
+		  maxLength(maxLength_)
 	{
 		setObjectName(QStringLiteral("dragoncastEmojiPicker"));
 		setAttribute(Qt::WA_DeleteOnClose);
@@ -421,18 +426,27 @@ private:
 
 	void Insert(const QString &emoji)
 	{
-		/* Never replace the text: a field entered with Tab is all selected */
-		if (field->hasSelectedText()) {
-			const int end = field->selectionEnd();
-			field->deselect();
-			field->setCursorPosition(end);
-		}
+		auto *line = qobject_cast<QLineEdit *>(field);
+		auto *lines = qobject_cast<QPlainTextEdit *>(field);
 		/* Half an emoji would be a broken character */
-		if (field->text().size() + emoji.size() > field->maxLength()) {
+		if ((line ? line->text() : lines->toPlainText()).size() + emoji.size() > maxLength) {
 			note->setText(T("Emoji.TooLong"));
 			return;
 		}
-		field->insert(emoji);
+		/* Never replace the text: a field entered with Tab is all selected */
+		if (line) {
+			if (line->hasSelectedText()) {
+				const int end = line->selectionEnd();
+				line->deselect();
+				line->setCursorPosition(end);
+			}
+			line->insert(emoji);
+		} else {
+			QTextCursor cursor = lines->textCursor();
+			cursor.setPosition(cursor.selectionEnd());
+			cursor.insertText(emoji);
+			lines->setTextCursor(cursor);
+		}
 		if (const Emoji *e = EmojiList::Get().Find(emoji))
 			note->setText(e->name);
 		recent.removeAll(emoji);
@@ -441,8 +455,10 @@ private:
 		SaveRecent(recent);
 	}
 
-	QLineEdit *field;
+	/* QLineEdit or QPlainTextEdit */
+	QWidget *field;
 	QPointer<QWidget> smiley;
+	int maxLength;
 	QLineEdit *search;
 	QButtonGroup *tabs;
 	QListWidget *list;
@@ -461,6 +477,15 @@ void AddEmojiPicker(QLineEdit *field)
 		for (QToolButton *b : field->findChildren<QToolButton *>())
 			if (b->defaultAction() == action)
 				button = b;
-		(new EmojiPicker(field, button))->Open();
+		(new EmojiPicker(field, button, field->maxLength()))->Open();
 	});
+}
+
+void AddEmojiPicker(QPlainTextEdit *field, QToolButton *button, int maxLength)
+{
+	button->setIcon(QIcon(EmojiPixmap(QStringLiteral("😀"), 32, 1.0)));
+	button->setAutoRaise(true);
+	button->setToolTip(T("Emoji.Insert"));
+	QObject::connect(button, &QToolButton::clicked, field,
+			 [field, button, maxLength]() { (new EmojiPicker(field, button, maxLength))->Open(); });
 }
