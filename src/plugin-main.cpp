@@ -390,7 +390,9 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		SetObsStreamReady(true);
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
-		dock->OnMainStreamStarted();
+		/* Not when "stop all" came while OBS was still connecting */
+		if (!ObsStreamStopPending())
+			dock->OnMainStreamStarted();
 		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STOPPING:
 		dock->OnMainStreamStopping();

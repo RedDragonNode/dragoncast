@@ -188,12 +188,10 @@ public:
 		statusLabel->setWordWrap(true);
 		layout->addWidget(statusLabel);
 		connect(startStop, &QPushButton::clicked, this, []() {
-			if (!ObsStreamReady())
-				return;
-			if (obs_frontend_streaming_active())
-				obs_frontend_streaming_stop();
+			if (ObsStreamActive())
+				StopObsStream();
 			else
-				obs_frontend_streaming_start();
+				StartObsStream();
 		});
 		Update();
 	}
@@ -575,23 +573,51 @@ void MultistreamDock::SetStartMode(bool staggered, int delaySeconds)
 	SaveTargets();
 }
 
+/* OBS' own stream belongs to the streams when it is listed there */
+static bool HasObsStream(const QString &kind)
+{
+	return kind != QStringLiteral("record") && ObsStreamReady() && ReadObsStream().signedIn;
+}
+
 void MultistreamDock::StartAll(const QString &kind)
 {
+	const bool withObs = HasObsStream(kind) && !ObsStreamActive();
 	QList<QPointer<StreamTarget>> pending;
+	QList<QPointer<StreamTarget>> needObs;
 	for (StreamTarget *target : targets) {
 		if ((!kind.isEmpty() && target->Config().kind != kind) || target->IsActive())
 			continue;
+		if (withObs && target->Config().UsesObsEncoder()) {
+			needObs.append(target);
+			continue;
+		}
 		/* Recordings start at once; streams follow the start mode */
 		if (staggeredStart && !target->Config().IsRecord())
 			pending.append(target);
 		else
 			target->Start();
 	}
-	if (pending.isEmpty())
-		return;
 
-	pending.takeFirst()->Start();
 	const int generation = startGeneration;
+	if (withObs) {
+		/* The first in the list. Queued: OBS may show a dialog, which must
+		 * not hold up the others */
+		QTimer::singleShot(0, this, [this, generation, needObs]() {
+			if (generation != startGeneration || shuttingDown)
+				return;
+			StartObsStream();
+			/* These share its encoder: there is none before it is up */
+			WhenObsStreamSettled(this, [this, generation, needObs](bool) {
+				if (generation != startGeneration || shuttingDown)
+					return;
+				for (const QPointer<StreamTarget> &target : needObs)
+					if (target && targets.contains(target) && !target->IsActive())
+						target->Start();
+			});
+		});
+	} else if (!pending.isEmpty()) {
+		pending.takeFirst()->Start();
+	}
 	for (int i = 0; i < pending.size(); i++) {
 		QPointer<StreamTarget> target = pending[i];
 		QTimer::singleShot((i + 1) * startDelay * 1000, this, [this, target, generation]() {
@@ -608,6 +634,8 @@ void MultistreamDock::StopAll(const QString &kind)
 	for (StreamTarget *target : targets)
 		if ((kind.isEmpty() || target->Config().kind == kind) && target->IsActive())
 			target->Stop();
+	if (HasObsStream(kind))
+		StopObsStream();
 }
 
 void MultistreamDock::OnMainStreamStarted()
@@ -693,6 +721,10 @@ TargetListDock::TargetListDock(MultistreamDock *o, const QString &k, QWidget *pa
 	auto *listWidget = new QWidget(scroll);
 	auto *listLayout = new QVBoxLayout(listWidget);
 	listLayout->setContentsMargins(0, 0, 0, 0);
+	if (!record) {
+		obsRow = new ObsStreamRow(listWidget);
+		listLayout->addWidget(obsRow);
+	}
 	rowsLayout = new QVBoxLayout();
 	rowsLayout->setContentsMargins(0, 0, 0, 0);
 	listLayout->addLayout(rowsLayout);
@@ -722,6 +754,8 @@ TargetListDock::TargetListDock(MultistreamDock *o, const QString &k, QWidget *pa
 	connect(timer, &QTimer::timeout, this, [this]() {
 		for (TargetRow *row : rows)
 			row->UpdateBitrate();
+		if (obsRow)
+			obsRow->Update();
 	});
 	timer->start();
 

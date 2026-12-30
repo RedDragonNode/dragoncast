@@ -513,7 +513,7 @@ bool StreamTarget::Start()
 		}
 	}
 
-	if (!config.customEncoder && config.canvasUuid.isEmpty()) {
+	if (config.UsesObsEncoder()) {
 		obs_output_t *mainOutput = obs_frontend_get_streaming_output();
 		if (mainOutput && obs_output_active(mainOutput)) {
 			videoEncoder = obs_encoder_get_ref(obs_output_get_video_encoder(mainOutput));

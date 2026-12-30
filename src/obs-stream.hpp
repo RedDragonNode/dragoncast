@@ -13,6 +13,10 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
+class QObject;
+
 /* OBS' own stream of the current profile when OBS itself is signed in to a
  * platform (Settings → Stream → connect account) */
 struct ObsStreamInfo {
@@ -33,5 +37,13 @@ QStringList ObsStreamLines(const ObsStreamInfo &info, bool withAccount);
  * stream must not be asked for */
 void SetObsStreamReady(bool ready);
 bool ObsStreamReady();
+/* Starts and stops it like "Start Streaming" in OBS. A stop that comes while
+ * OBS still prepares or connects takes effect as soon as the stream is up. */
+bool ObsStreamActive();
+void StartObsStream();
+void StopObsStream();
+bool ObsStreamStopPending();
+/* Calls back once OBS no longer prepares or connects: the stream is up, or not */
+void WhenObsStreamSettled(QObject *context, const std::function<void(bool up)> &then);
 /* Opens OBS' settings on its "Stream" page */
 void OpenObsStreamSettings();

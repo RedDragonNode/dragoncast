@@ -37,7 +37,7 @@
 ## All features
 
 - **DragonCast** dock with two sections, **Stream** and **Recording**: each entry with its status (stopped, connecting, live or recording with current bitrate, reconnecting, error) and a start/stop button, plus **Start all** / **Stop all**
-- **Start all** can start the streams one after another with an adjustable interval (Settings → Stream; default: one after another, 2 s apart), which spreads the load of encoders and connections; recordings always start at once.
+- **Start all** can start the streams one after another with an adjustable interval (Settings → Stream; default: one after another, 2 s apart), which spreads the load of encoders and connections; recordings always start at once. If OBS itself is signed in to a platform (for example Twitch), its own stream is started first and stopped along with the others.
 - Additional docks **DragonCast Stream** and **DragonCast Recording** with only the streams or only the recordings (each with its own Start all / Stop all), for example to place them in different spots
 - **Tools → DragonCast Settings** (or the ⚙ button in the dock) to manage streams, recordings, canvases, Streamer.bot and SleepyChat
 - Streams and recordings belong to the **OBS profile**: switching the profile switches both lists
@@ -143,7 +143,7 @@ This plugin was developed with the help of Claude Code (Anthropic), an AI coding
 **Alle Funktionen**
 
 - Dock **DragonCast** mit den Bereichen **Stream** und **Aufnahme**, Status und Starten/Stoppen, dazu **Alle starten** / **Alle stoppen**
-- **Alle starten** kann die Streams zeitversetzt starten, mit einstellbarem Abstand (Einstellungen → Stream; Vorgabe: zeitversetzt, 2 s Abstand); das verteilt die Last von Encodern und Verbindungen. Aufnahmen starten immer sofort.
+- **Alle starten** kann die Streams zeitversetzt starten, mit einstellbarem Abstand (Einstellungen → Stream; Vorgabe: zeitversetzt, 2 s Abstand); das verteilt die Last von Encodern und Verbindungen. Aufnahmen starten immer sofort. Ist OBS selbst bei einer Plattform angemeldet (zum Beispiel Twitch), startet dessen eigener Stream als Erster mit und wird auch mit gestoppt.
 - Zusätzliche Docks **DragonCast Stream** und **DragonCast Aufnahme** mit nur den Streams bzw. nur den Aufnahmen (jeweils eigenes Alle starten / Alle stoppen)
 - Streams, Aufnahmen, Canvases, Streamer.bot und SleepyChat verwaltest du unter **Werkzeuge → DragonCast-Einstellungen** (oder ⚙ im Dock)
 - Streams und Aufnahmen gehören zum **OBS-Profil**: Beim Profilwechsel wechseln beide Listen mit

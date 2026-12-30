@@ -66,6 +66,8 @@ struct TargetConfig {
 	QString recordMuxerSettings;
 
 	bool IsRecord() const { return kind == QStringLiteral("record"); }
+	/* Shares the encoder of OBS' own stream, which has to be running */
+	bool UsesObsEncoder() const { return !customEncoder && canvasUuid.isEmpty(); }
 	QString ServerUrl() const;
 	QString ServiceName() const;
 	/* Display name of the recording format, as in OBS */

@@ -61,6 +61,8 @@ private:
 
 	QPointer<MultistreamDock> owner;
 	QString kind;
+	/* OBS' own stream, only in the dock with the streams */
+	ObsStreamRow *obsRow = nullptr;
 	QVBoxLayout *rowsLayout;
 	QLabel *emptyHint;
 	QList<TargetRow *> rows;

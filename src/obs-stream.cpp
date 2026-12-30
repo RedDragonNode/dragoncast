@@ -18,6 +18,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QAction>
 #include <QApplication>
 #include <QListWidget>
+#include <QPushButton>
 #include <QStackedWidget>
 #include <QTimer>
 #include <QWidget>
@@ -79,6 +80,59 @@ QStringList ObsStreamLines(const ObsStreamInfo &info, bool withAccount)
 			lines << T("ObsStream.ExtraCanvas").arg(info.extraCanvas);
 	}
 	return lines;
+}
+
+bool ObsStreamActive()
+{
+	if (!obsReady)
+		return false;
+	obs_output_t *output = obs_frontend_get_streaming_output();
+	const bool active = obs_frontend_streaming_active() || (output && obs_output_active(output));
+	obs_output_release(output);
+	return active;
+}
+
+/* While OBS prepares the stream and connects, the output is not active yet and
+ * there is no event for it; OBS blocks its own stream button for that time */
+static bool ObsStreamStarting()
+{
+	auto *main = static_cast<QWidget *>(obs_frontend_get_main_window());
+	auto *button = main ? main->findChild<QPushButton *>(QStringLiteral("streamButton")) : nullptr;
+	return button && !button->isEnabled();
+}
+
+void WhenObsStreamSettled(QObject *context, const std::function<void(bool up)> &then)
+{
+	if (obsReady && ObsStreamStarting())
+		QTimer::singleShot(100, context, [context, then]() { WhenObsStreamSettled(context, then); });
+	else
+		then(ObsStreamActive());
+}
+
+static bool stopPending = false;
+
+bool ObsStreamStopPending()
+{
+	return stopPending;
+}
+
+void StartObsStream()
+{
+	stopPending = false;
+	if (obsReady && !ObsStreamActive() && !ObsStreamStarting())
+		obs_frontend_streaming_start();
+}
+
+void StopObsStream()
+{
+	if (!obsReady || stopPending)
+		return;
+	stopPending = true;
+	WhenObsStreamSettled(qApp, [](bool up) {
+		if (stopPending && up)
+			obs_frontend_streaming_stop();
+		stopPending = false;
+	});
 }
 
 void OpenObsStreamSettings()
