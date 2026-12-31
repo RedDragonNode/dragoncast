@@ -535,8 +535,8 @@ private:
 	/* The platforms of the upper part; YouTube has its own */
 	static constexpr int TopPlatforms[] = {PlatformTwitch, PlatformKick};
 
-	/* A heading that folds the part below it */
-	QToolButton *AddPart(QVBoxLayout *outer, const QString &heading, QWidget *&part)
+	/* A heading that folds the part below it, with a button beside it if there is one */
+	QToolButton *AddPart(QVBoxLayout *outer, const QString &heading, QWidget *&part, QWidget *beside = nullptr)
 	{
 		auto *button = new QToolButton(this);
 		button->setText(heading);
@@ -546,7 +546,16 @@ private:
 		button->setArrowType(Qt::DownArrow);
 		button->setAutoRaise(true);
 		button->setStyleSheet(QStringLiteral("QToolButton { font-weight: bold; border: none; }"));
-		outer->addWidget(button);
+		if (beside) {
+			auto *row = new QHBoxLayout();
+			row->setSpacing(8);
+			row->addWidget(button);
+			row->addWidget(beside);
+			row->addStretch(1);
+			outer->addLayout(row);
+		} else {
+			outer->addWidget(button);
+		}
 		part = new QWidget(this);
 		auto *layout = new QVBoxLayout(part);
 		layout->setContentsMargins(0, 0, 0, 0);
@@ -597,7 +606,9 @@ private:
 		partLayout->addWidget(line);
 		partLayout->addWidget(state);
 		QWidget *part = nullptr;
-		youtubeToggle = AddPart(partLayout, T("Info.EditYouTube"), part);
+		auto *studio = new QPushButton(T("Info.StudioDock"), youtubePart);
+		studio->setToolTip(T("Info.StudioDockTip"));
+		youtubeToggle = AddPart(partLayout, T("Info.EditYouTube"), part, studio);
 		outer->addWidget(youtubePart);
 
 		youtubeForm = new QWidget(part);
@@ -667,15 +678,10 @@ private:
 		part->layout()->addWidget(youtubeForm);
 
 		/* What neither Streamer.bot nor (partly) YouTube's API can change */
-		auto *studioRow = new QHBoxLayout();
 		auto *studioNote = new QLabel(T("Info.StudioNote"), part);
 		studioNote->setWordWrap(true);
 		studioNote->setStyleSheet(QStringLiteral("color: #aaa;"));
-		auto *studio = new QPushButton(T("Info.StudioDock"), part);
-		studio->setToolTip(T("Info.StudioDockTip"));
-		studioRow->addWidget(studioNote, 1);
-		studioRow->addWidget(studio);
-		static_cast<QVBoxLayout *>(part->layout())->addLayout(studioRow);
+		part->layout()->addWidget(studioNote);
 
 		auto *buttons = new QHBoxLayout();
 		youtubeTakeCurrent = new QPushButton(T("Info.TakeCurrent"), part);

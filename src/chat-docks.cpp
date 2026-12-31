@@ -563,6 +563,9 @@ public:
 		bar->addWidget(reload);
 		bar->addStretch(1);
 		bar->addWidget(external);
+		auto *close = new QPushButton(T("Studio.Close"), this);
+		close->setToolTip(T("Studio.CloseTip"));
+		bar->addWidget(close);
 		layout->addLayout(bar);
 		message = new QLabel(T("KickChat.NoBrowser"), this);
 		message->setAlignment(Qt::AlignCenter);
@@ -574,6 +577,11 @@ public:
 				browser->reloadPage();
 		});
 		connect(external, &QPushButton::clicked, this, []() { QDesktopServices::openUrl(QUrl(StudioUrl())); });
+		/* Hidden, not closed: without OBS's reminder where docks are opened again */
+		connect(close, &QPushButton::clicked, this, [this]() {
+			if (auto *dock = qobject_cast<QDockWidget *>(parentWidget()))
+				dock->hide();
+		});
 	}
 
 	/* YouTube Studio needs room: the size of the dock when it first floats */
