@@ -47,6 +47,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QJsonObject>
 #include <QSet>
 #include <QPointer>
+#include <QThread>
+
+#define NOMINMAX
+#include <windows.h>
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -346,6 +350,14 @@ static void WatchMainTransitions(bool watch)
 	obs_source_release(current);
 }
 
+/* However a canvas goes (OBS closes, another scene collection, renaming one):
+ * OBS only tells after it has freed the canvas, too late for running streams */
+static void canvas_destroyed(void *, calldata_t *data)
+{
+	if (dock && QThread::currentThread() == dock->thread())
+		dock->LeaveCanvas(static_cast<obs_canvas_t *>(calldata_ptr(data, "canvas")));
+}
+
 static void frontend_event(enum obs_frontend_event event, void *)
 {
 	if (!dock)
@@ -389,7 +401,11 @@ static void frontend_event(enum obs_frontend_event event, void *)
 		StreamerBot::Instance()->Start();
 		SetObsStreamReady(true);
 		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STARTING:
+		WatchObsOutput();
+		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+		WatchObsOutput();
 		/* Not when "stop all" came while OBS was still connecting */
 		if (!ObsStreamStopPending())
 			dock->OnMainStreamStarted();
@@ -403,6 +419,9 @@ static void frontend_event(enum obs_frontend_event event, void *)
 	case OBS_FRONTEND_EVENT_RECORDING_STOPPING:
 		dock->OnMainRecordingStopping();
 		break;
+	case OBS_FRONTEND_EVENT_PROFILE_CHANGING:
+		StreamTarget::WaitForMainVideo(60);
+		break;
 	case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
 		/* Streams and recordings belong to the profile */
 		dock->OnProfileChanged();
@@ -413,6 +432,7 @@ static void frontend_event(enum obs_frontend_event event, void *)
 	case OBS_FRONTEND_EVENT_EXIT:
 		WatchMainTransitions(false);
 		CanvasManager::Instance()->DropAllTransitions();
+		ForgetObsOutput();
 		dock->Shutdown();
 		RemoveAllCanvasDocks();
 		StreamerBot::Instance()->Stop();
@@ -538,6 +558,7 @@ void obs_module_post_load(void)
 	});
 
 	obs_frontend_add_event_callback(frontend_event, nullptr);
+	signal_handler_connect(obs_get_signal_handler(), "canvas_destroy", canvas_destroyed, nullptr);
 	obs_frontend_add_save_callback(save_callback, nullptr);
 	QObject::connect(CanvasManager::Instance(), &CanvasManager::CanvasesChanged, dock.data(),
 			 []() { SyncCanvasDocks(); });
@@ -565,8 +586,15 @@ void obs_module_post_load(void)
 
 void obs_module_unload(void)
 {
+	signal_handler_disconnect(obs_get_signal_handler(), "canvas_destroy", canvas_destroyed, nullptr);
 	obs_frontend_remove_event_callback(frontend_event, nullptr);
 	obs_frontend_remove_save_callback(save_callback, nullptr);
 	ClearLegacy();
 	obs_log(LOG_INFO, "plugin unloaded");
+	if (StreamTarget::EndingsAbandoned()) {
+		/* OBS has saved everything. Next it frees the encoders, which would
+		 * crash while the graphics driver is still stuck in one of them */
+		obs_log(LOG_WARNING, "an encoder never ended: closing OBS right away");
+		TerminateProcess(GetCurrentProcess(), 0);
+	}
 }

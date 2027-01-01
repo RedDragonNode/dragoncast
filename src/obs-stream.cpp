@@ -9,6 +9,7 @@ the Free Software Foundation; either version 2 of the License, or
 */
 
 #include "obs-stream.hpp"
+#include "stream-target.hpp"
 
 #include <obs.h>
 #include <obs-frontend-api.h>
@@ -22,6 +23,10 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QStackedWidget>
 #include <QTimer>
 #include <QWidget>
+
+#include <cstring>
+#include <mutex>
+#include <utility>
 
 static QString T(const char *key)
 {
@@ -133,6 +138,69 @@ void StopObsStream()
 			obs_frontend_streaming_stop();
 		stopPending = false;
 	});
+}
+
+static std::mutex keptMutex;
+static obs_output_t *keptOutput = nullptr;
+static obs_weak_output_t *watchedOutput = nullptr;
+
+static void FreeKeptOutput()
+{
+	obs_output_t *output;
+	{
+		const std::lock_guard<std::mutex> lock(keptMutex);
+		output = std::exchange(keptOutput, nullptr);
+	}
+	if (output)
+		StreamTarget::EndObsStream(output);
+}
+
+static void KeepOutput(void *, calldata_t *data)
+{
+	const std::lock_guard<std::mutex> lock(keptMutex);
+	if (!keptOutput)
+		keptOutput = obs_output_get_ref(static_cast<obs_output_t *>(calldata_ptr(data, "output")));
+}
+
+/* OBS has connected to this signal before us: its own release is already in the
+ * queue of the UI thread, ours comes after it and is the last one */
+static void OutputStopped(void *, calldata_t *data)
+{
+	KeepOutput(nullptr, data);
+	QMetaObject::invokeMethod(qApp, FreeKeptOutput, Qt::QueuedConnection);
+}
+
+static void UnwatchOutput()
+{
+	obs_output_t *output = obs_weak_output_get_output(watchedOutput);
+	if (output) {
+		signal_handler_t *sh = obs_output_get_signal_handler(output);
+		signal_handler_disconnect(sh, "stopping", KeepOutput, nullptr);
+		signal_handler_disconnect(sh, "stop", OutputStopped, nullptr);
+		obs_output_release(output);
+	}
+	obs_weak_output_release(std::exchange(watchedOutput, nullptr));
+}
+
+void WatchObsOutput()
+{
+	obs_output_t *output = obs_frontend_get_streaming_output();
+	/* Any other output of OBS lives on after the stream: nothing to free */
+	if (output && strcmp(obs_output_get_name(output), "rtmp multitrack video") == 0 &&
+	    !obs_weak_output_references_output(watchedOutput, output)) {
+		UnwatchOutput();
+		watchedOutput = obs_output_get_weak_output(output);
+		signal_handler_t *sh = obs_output_get_signal_handler(output);
+		signal_handler_connect(sh, "stopping", KeepOutput, nullptr);
+		signal_handler_connect(sh, "stop", OutputStopped, nullptr);
+	}
+	obs_output_release(output);
+}
+
+void ForgetObsOutput()
+{
+	UnwatchOutput();
+	FreeKeptOutput();
 }
 
 void OpenObsStreamSettings()

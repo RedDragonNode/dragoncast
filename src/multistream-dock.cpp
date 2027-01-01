@@ -355,8 +355,12 @@ MultistreamDock::MultistreamDock(QWidget *parent) : QWidget(parent)
 
 	LoadTargets();
 
-	connect(CanvasManager::Instance(), &CanvasManager::CanvasAboutToChange, this,
-		&MultistreamDock::StopCanvasTargets);
+	connect(CanvasManager::Instance(), &CanvasManager::CanvasAboutToChange, this, [this](const QString &uuid) {
+		StopCanvasTargets(uuid);
+		obs_canvas_t *canvas = CanvasManager::Instance()->GetCanvas(uuid);
+		LeaveCanvas(canvas);
+		obs_canvas_release(canvas);
+	});
 	connect(CanvasManager::Instance(), &CanvasManager::CanvasesChanged, this, [this]() {
 		for (TargetRow *row : rows)
 			row->Refresh();
@@ -371,6 +375,39 @@ void MultistreamDock::StopCanvasTargets(const QString &canvasUuid)
 			continue;
 		if (canvasUuid.isEmpty() || uuid == canvasUuid)
 			target->Stop(true);
+	}
+}
+
+void MultistreamDock::LeaveCanvas(obs_canvas_t *canvas)
+{
+	if (!canvas)
+		return;
+	const QString uuid = QString::fromUtf8(obs_canvas_get_uuid(canvas));
+	StopCanvasTargets(uuid);
+
+	const auto busy = [this, &uuid]() {
+		for (const StreamTarget *target : targets)
+			if (target->SendsCanvas(uuid))
+				return true;
+		return StreamTarget::EndingOnCanvas(uuid);
+	};
+	constexpr uint64_t ms = 1000000;
+	const uint64_t start = os_gettime_ns();
+	uint64_t unused = 0;
+	while (busy()) {
+		const uint64_t now = os_gettime_ns();
+		if (obs_canvas_video_active(canvas))
+			unused = 0;
+		else if (!unused)
+			unused = now;
+		else if (now - unused > 200 * ms) /* libobs still tidies up for a moment */
+			break;
+		if (now - start > 60000 * ms) {
+			obs_log(LOG_WARNING, "The streams on canvas '%s' are still running while it is removed",
+				obs_canvas_get_name(canvas));
+			break;
+		}
+		os_sleep_ms(5);
 	}
 }
 
@@ -723,7 +760,8 @@ void MultistreamDock::Shutdown()
 	/* The Stream and Aufnahme docks drop their rows before the targets go */
 	emit TargetsChanged();
 	qDeleteAll(old);
-	StreamTarget::PruneSharedEncoders(true);
+	/* OBS unloads the encoders next */
+	StreamTarget::FinishEndings(90);
 }
 
 /* ------------------------------------------------------------------------- */

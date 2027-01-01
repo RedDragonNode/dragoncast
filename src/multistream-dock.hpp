@@ -92,6 +92,9 @@ public:
 	void Shutdown();
 	/* Force-stops destinations that use the given canvas (empty: all extra canvases) */
 	void StopCanvasTargets(const QString &canvasUuid);
+	/* Before OBS frees the canvas or its video: stops them and waits until
+	 * their encoders have let go of it (not until they have ended) */
+	void LeaveCanvas(obs_canvas_t *canvas);
 
 	/* Opens the settings window (one instance), page 0 = streams, 1 = recordings,
 	 * 2 = canvases, 3 = design, 4 = layouts */

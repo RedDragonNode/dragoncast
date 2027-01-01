@@ -16,6 +16,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 
 #include <cstdint>
 
@@ -83,8 +84,14 @@ class StreamTarget : public QObject {
 	Q_OBJECT
 
 public:
-	/* Drops the references to shared canvas encoders (all = also live ones) */
-	static void PruneSharedEncoders(bool all = false);
+	/* Stopped targets are freed in the background; OBS may only close after that */
+	static void FinishEndings(int maxSeconds);
+	static bool EndingsAbandoned();
+	/* Takes over a reference to the output of OBS' own stream */
+	static void EndObsStream(obs_output_t *obsOutput);
+	/* OBS can only change its video once no ending encoder uses it any more */
+	static void WaitForMainVideo(int maxSeconds);
+	static bool EndingOnCanvas(const QString &canvasUuid);
 
 	explicit StreamTarget(const TargetConfig &config, QObject *parent = nullptr);
 	~StreamTarget() override;
@@ -97,6 +104,7 @@ public:
 	void Stop(bool force = false);
 
 	bool IsActive() const;
+	bool SendsCanvas(const QString &canvasUuid) const;
 	TargetState State() const { return state; }
 	QString LastError() const { return lastError; }
 	uint64_t TotalBytes() const;
@@ -116,11 +124,22 @@ private:
 	void SetState(TargetState newState, const QString &error = QString());
 	void HandleStopped(int code, const QString &outputError);
 	void ReleaseOutput();
+	void LeaveSharedEncoders();
+	bool StartNow();
+	void CheckWaiting();
+	void StopWaiting();
 	obs_output_t *CreateRecorder(const QByteArray &baseName);
 
 	TargetConfig config;
 	TargetState state = TargetState::Stopped;
 	QString lastError;
+	bool stopSent = false;
+	bool stopForced = false;
+	/* Start() waits for an encoder that is still ending */
+	uint64_t waitingSince = 0;
+	QTimer waitTimer;
+	/* Entry in the pool of shared canvas encoders, empty if none */
+	QString sharedKey;
 
 	obs_output_t *output = nullptr;
 	obs_service_t *service = nullptr;

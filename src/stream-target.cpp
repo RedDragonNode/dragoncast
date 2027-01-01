@@ -20,6 +20,7 @@ the Free Software Foundation; either version 2 of the License, or
 #include <plugin-support.h>
 
 #include <util/platform.h>
+#include <util/threading.h>
 
 #include <QCoreApplication>
 #include <QMetaObject>
@@ -28,13 +29,18 @@ the Free Software Foundation; either version 2 of the License, or
 #include <util/config-file.h>
 #include <QRegularExpression>
 
+#include <atomic>
+#include <functional>
 #include <cstring>
+#include <system_error>
+#include <thread>
 #include <utility>
 
-/* Weak references to the encoders shared on extra canvases (see Start) */
+/* Weak references to the encoders shared on extra canvases (see StartNow) */
 struct SharedEncoders {
 	obs_weak_encoder_t *video = nullptr;
 	obs_weak_encoder_t *audio = nullptr;
+	int users = 0;
 };
 
 static QMap<QString, SharedEncoders> &SharedEncoderPool()
@@ -43,21 +49,17 @@ static QMap<QString, SharedEncoders> &SharedEncoderPool()
 	return pool;
 }
 
-void StreamTarget::PruneSharedEncoders(bool all)
+/* After the last user nobody may join any more: the encoder is about to end */
+void StreamTarget::LeaveSharedEncoders()
 {
 	auto &pool = SharedEncoderPool();
-	for (auto it = pool.begin(); it != pool.end();) {
-		obs_encoder_t *video = obs_weak_encoder_get_encoder(it->video);
-		const bool alive = video != nullptr;
-		obs_encoder_release(video);
-		if (all || !alive) {
-			obs_weak_encoder_release(it->video);
-			obs_weak_encoder_release(it->audio);
-			it = pool.erase(it);
-		} else {
-			++it;
-		}
-	}
+	const auto it = pool.find(sharedKey);
+	sharedKey.clear();
+	if (it == pool.end() || --it->users > 0)
+		return;
+	obs_weak_encoder_release(it->video);
+	obs_weak_encoder_release(it->audio);
+	pool.erase(it);
 }
 
 /* Audio taps whose encoder may still exist: closed once it is destroyed */
@@ -93,6 +95,158 @@ static void RetireTap(SourceAudioTap *tap, obs_encoder_t *encoder)
 {
 	RetiredTaps().append({tap, obs_encoder_get_weak_encoder(encoder)});
 	QTimer::singleShot(0, qApp, CloseRetiredTaps);
+}
+
+/* What a stopped target leaves behind is freed on a thread of its own: freeing
+ * the output waits until libobs has ended the encoder, and NVIDIA's driver was
+ * seen to take over a minute for that. On the UI thread, OBS' window would stand
+ * still for that time. One thread each, so that a slow one holds up no other.
+ * The list itself is only used on the UI thread. */
+struct Ending {
+	QString name;
+	QString encoderId; /* empty: uses OBS' encoder, which goes on */
+	QString canvasUuid;
+	bool obsStream = false; /* may be connected to any canvas */
+	uint64_t since = os_gettime_ns();
+	int nextReport = 10; /* seconds */
+	std::atomic<bool> done{false};
+	std::thread thread;
+
+	double Seconds() const { return (double)(os_gettime_ns() - since) / 1000000000.0; }
+};
+
+static QList<Ending *> &Endings()
+{
+	static QList<Ending *> list;
+	return list;
+}
+
+/* Endings that OBS did not wait for any longer */
+static QList<Ending *> &AbandonedEndings()
+{
+	static QList<Ending *> list;
+	return list;
+}
+
+bool StreamTarget::EndingsAbandoned()
+{
+	for (const Ending *ending : AbandonedEndings())
+		if (!ending->done)
+			return true;
+	return false;
+}
+
+static void CollectEndings()
+{
+	auto &list = Endings();
+	for (int i = list.size() - 1; i >= 0; i--) {
+		Ending *ending = list[i];
+		const double seconds = ending->Seconds();
+		if (ending->done) {
+			ending->thread.join();
+			obs_log(LOG_INFO, "Destination '%s': encoder and connection freed after %.1f s",
+				ending->name.toUtf8().constData(), seconds);
+			delete ending;
+			list.removeAt(i);
+		} else if (seconds >= ending->nextReport) {
+			obs_log(LOG_WARNING, "Destination '%s': its encoder is still ending after %d s",
+				ending->name.toUtf8().constData(), (int)seconds);
+			ending->nextReport = ending->nextReport < 30 ? 30 : ending->nextReport + 30;
+		}
+	}
+}
+
+static void WatchEndings()
+{
+	static bool scheduled = false;
+	if (scheduled)
+		return;
+	scheduled = true;
+	QTimer::singleShot(100, qApp, []() {
+		scheduled = false;
+		CollectEndings();
+		if (!Endings().isEmpty())
+			WatchEndings();
+	});
+}
+
+/* A new encoder would wait in the driver for the one that is ending */
+static bool EncoderStillEnding(const QString &encoderId)
+{
+	const QString nvenc = QStringLiteral("nvenc");
+	for (const Ending *ending : Endings())
+		if (!ending->done && (ending->encoderId == encoderId ||
+				      (ending->encoderId.contains(nvenc) && encoderId.contains(nvenc))))
+			return true;
+	return false;
+}
+
+bool StreamTarget::EndingOnCanvas(const QString &canvasUuid)
+{
+	for (const Ending *ending : Endings())
+		if (!ending->done && (ending->obsStream || ending->canvasUuid == canvasUuid))
+			return true;
+	return false;
+}
+
+/* Takes over the ending. Without a thread it is freed right here. */
+static void FreeInBackground(Ending *ending, const std::function<void()> &release)
+{
+	try {
+		ending->thread = std::thread([release, ending]() {
+			os_set_thread_name("dragoncast: end destination");
+			release();
+			ending->done = true;
+		});
+	} catch (const std::system_error &) {
+		delete ending;
+		release();
+		return;
+	}
+	Endings().append(ending);
+	WatchEndings();
+}
+
+void StreamTarget::EndObsStream(obs_output_t *obsOutput)
+{
+	auto *ending = new Ending();
+	ending->name = QStringLiteral("OBS");
+	ending->obsStream = true;
+	if (const obs_encoder_t *encoder = obs_output_get_video_encoder(obsOutput))
+		ending->encoderId = QString::fromUtf8(obs_encoder_get_id(encoder));
+	FreeInBackground(ending, [obsOutput]() { obs_output_release(obsOutput); });
+}
+
+void StreamTarget::WaitForMainVideo(int maxSeconds)
+{
+	const auto busy = []() {
+		for (const Ending *ending : Endings())
+			if (!ending->done)
+				return obs_video_active();
+		return false;
+	};
+	const uint64_t start = os_gettime_ns();
+	while (busy() && os_gettime_ns() - start < (uint64_t)maxSeconds * 1000000000ULL)
+		os_sleep_ms(5);
+}
+
+void StreamTarget::FinishEndings(int maxSeconds)
+{
+	const uint64_t start = os_gettime_ns();
+	while (!Endings().isEmpty() && os_gettime_ns() - start < (uint64_t)maxSeconds * 1000000000ULL) {
+		CollectEndings();
+		if (!Endings().isEmpty())
+			os_sleep_ms(10);
+	}
+	/* Hopeless: leave them alone instead of keeping OBS from closing */
+	for (Ending *ending : Endings()) {
+		obs_log(LOG_WARNING, "Destination '%s': its encoder did not end, OBS closes without waiting any longer",
+			ending->name.toUtf8().constData());
+		ending->thread.detach();
+	}
+	AbandonedEndings() += Endings();
+	Endings().clear();
+	CloseRetiredTaps();
 }
 
 static QString T(const char *key)
@@ -356,7 +510,10 @@ void TargetConfig::Save(obs_data_t *data) const
 
 /* ------------------------------------------------------------------------- */
 
-StreamTarget::StreamTarget(const TargetConfig &cfg, QObject *parent) : QObject(parent), config(cfg) {}
+StreamTarget::StreamTarget(const TargetConfig &cfg, QObject *parent) : QObject(parent), config(cfg)
+{
+	connect(&waitTimer, &QTimer::timeout, this, &StreamTarget::CheckWaiting);
+}
 
 StreamTarget::~StreamTarget()
 {
@@ -375,7 +532,12 @@ StreamTarget::~StreamTarget()
 
 bool StreamTarget::IsActive() const
 {
-	return output != nullptr;
+	return output != nullptr || waitingSince != 0;
+}
+
+bool StreamTarget::SendsCanvas(const QString &canvasUuid) const
+{
+	return output && config.canvasUuid == canvasUuid && obs_output_active(output);
 }
 
 uint64_t StreamTarget::TotalBytes() const
@@ -402,36 +564,42 @@ void StreamTarget::SetState(TargetState newState, const QString &error)
 
 void StreamTarget::ReleaseOutput()
 {
-	if (output) {
-		signal_handler_t *sh = obs_output_get_signal_handler(output);
-		signal_handler_disconnect(sh, "start", OnOutputStart, this);
-		signal_handler_disconnect(sh, "stop", OnOutputStop, this);
-		signal_handler_disconnect(sh, "reconnect", OnOutputReconnect, this);
-		signal_handler_disconnect(sh, "reconnect_success", OnOutputReconnectSuccess, this);
-		obs_output_release(output);
-		output = nullptr;
-	}
-	if (service) {
-		obs_service_release(service);
-		service = nullptr;
-	}
-	if (videoEncoder) {
-		obs_encoder_release(videoEncoder);
-		videoEncoder = nullptr;
-	}
-	if (audioEncoder) {
-		obs_encoder_release(audioEncoder);
-		audioEncoder = nullptr;
-	}
+	LeaveSharedEncoders();
+
+	obs_output_t *oldOutput = std::exchange(output, nullptr);
+	obs_service_t *oldService = std::exchange(service, nullptr);
+	QList<obs_encoder_t *> oldEncoders{std::exchange(videoEncoder, nullptr), std::exchange(audioEncoder, nullptr)};
 	/* A tap may only close once its encoder is gone (no longer connected) */
-	for (int i = 0; i < trackEncoders.size(); i++) {
-		if (i < taps.size())
-			RetireTap(taps[i], trackEncoders[i]);
-		obs_encoder_release(trackEncoders[i]);
-	}
+	for (int i = 0; i < taps.size() && i < trackEncoders.size(); i++)
+		RetireTap(taps[i], trackEncoders[i]);
+	oldEncoders += trackEncoders;
 	trackEncoders.clear();
 	taps.clear();
-	PruneSharedEncoders();
+
+	const auto release = [oldOutput, oldService, oldEncoders]() {
+		obs_output_release(oldOutput);
+		obs_service_release(oldService);
+		for (obs_encoder_t *encoder : oldEncoders)
+			obs_encoder_release(encoder);
+	};
+	if (!oldOutput) {
+		/* Never started: nothing to wait for */
+		release();
+		return;
+	}
+
+	signal_handler_t *sh = obs_output_get_signal_handler(oldOutput);
+	signal_handler_disconnect(sh, "start", OnOutputStart, this);
+	signal_handler_disconnect(sh, "stop", OnOutputStop, this);
+	signal_handler_disconnect(sh, "reconnect", OnOutputReconnect, this);
+	signal_handler_disconnect(sh, "reconnect_success", OnOutputReconnectSuccess, this);
+
+	auto *ending = new Ending();
+	ending->name = config.name;
+	if (!config.UsesObsEncoder())
+		ending->encoderId = config.videoEncoder;
+	ending->canvasUuid = config.canvasUuid;
+	FreeInBackground(ending, release);
 }
 
 static bool FindOutputType(void *data, const char *id)
@@ -476,9 +644,39 @@ static bool CodecSupported(obs_service_t *service, const char *codec)
 
 bool StreamTarget::Start()
 {
-	if (output)
+	if (IsActive())
 		return true;
+	if (config.UsesObsEncoder() || !EncoderStillEnding(config.videoEncoder))
+		return StartNow();
 
+	/* Waits without holding up OBS; Stop() ends it */
+	obs_log(LOG_INFO, "Destination '%s' starts as soon as the last encoder has ended",
+		config.name.toUtf8().constData());
+	waitingSince = os_gettime_ns();
+	waitTimer.start(100);
+	SetState(TargetState::Starting);
+	return true;
+}
+
+void StreamTarget::CheckWaiting()
+{
+	if (!EncoderStillEnding(config.videoEncoder)) {
+		StopWaiting();
+		StartNow();
+	} else if (os_gettime_ns() - waitingSince > 60000000000ULL) {
+		StopWaiting();
+		SetState(TargetState::Error, T("Error.EncoderEnding"));
+	}
+}
+
+void StreamTarget::StopWaiting()
+{
+	waitTimer.stop();
+	waitingSince = 0;
+}
+
+bool StreamTarget::StartNow()
+{
 	const bool isRecord = config.IsRecord();
 	const QByteArray baseName = QStringLiteral("dragoncast-%1").arg(config.id).toUtf8();
 
@@ -560,7 +758,7 @@ bool StreamTarget::Start()
 					      QString::fromUtf8(obs_data_get_json(videoSettings)),
 					      QString::fromUtf8(obs_data_get_json(audioSettings))}
 					  .join(QChar('|'));
-			SharedEncoders &shared = SharedEncoderPool()[poolKey];
+			const SharedEncoders shared = SharedEncoderPool().value(poolKey);
 			videoEncoder = obs_weak_encoder_get_encoder(shared.video);
 			audioEncoder = obs_weak_encoder_get_encoder(shared.audio);
 			if (videoEncoder && audioEncoder) {
@@ -605,6 +803,10 @@ bool StreamTarget::Start()
 			ReleaseOutput();
 			SetState(TargetState::Error, T("Error.CreateEncoder"));
 			return false;
+		}
+		if (!poolKey.isEmpty()) {
+			SharedEncoderPool()[poolKey].users++;
+			sharedKey = poolKey;
 		}
 	}
 
@@ -774,9 +976,23 @@ obs_output_t *StreamTarget::CreateRecorder(const QByteArray &baseName)
 
 void StreamTarget::Stop(bool force)
 {
+	if (waitingSince) {
+		StopWaiting();
+		SetState(TargetState::Stopped);
+		return;
+	}
 	if (!output)
 		return;
+	/* Only force what is still running: an output that is stopped again when it
+	 * has just ended never reports its end, and freeing it would wait forever */
+	const bool running = obs_output_active(output);
+	if (state == TargetState::Stopping && stopSent && (!force || stopForced || !running))
+		return;
+	/* OBS ignores a normal stop while it still connects: OnOutputStart repeats it */
+	stopSent = force || running;
+	stopForced = force;
 
+	LeaveSharedEncoders();
 	SetState(TargetState::Stopping);
 	if (force)
 		obs_output_force_stop(output);
@@ -831,7 +1047,15 @@ void StreamTarget::HandleStopped(int code, const QString &outputError)
 void StreamTarget::OnOutputStart(void *data, calldata_t *)
 {
 	auto *self = static_cast<StreamTarget *>(data);
-	QMetaObject::invokeMethod(self, [self]() { self->SetState(TargetState::Live); }, Qt::QueuedConnection);
+	QMetaObject::invokeMethod(
+		self,
+		[self]() {
+			if (self->state != TargetState::Stopping)
+				self->SetState(TargetState::Live);
+			else if (!self->stopSent)
+				self->Stop();
+		},
+		Qt::QueuedConnection);
 }
 
 void StreamTarget::OnOutputStop(void *data, calldata_t *cd)

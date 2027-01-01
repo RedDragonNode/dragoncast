@@ -42,6 +42,13 @@ bool ObsStreamReady();
 bool ObsStreamActive();
 void StartObsStream();
 void StopObsStream();
+/* With Enhanced Broadcasting, OBS frees its output on the UI thread once the
+ * stream has stopped, and its window stands still until all encoders of that
+ * stream have ended. Watched from the start of the stream on, the output is kept
+ * past that point and freed in the background like those of our destinations. */
+void WatchObsOutput();
+/* OBS closes: no more watching; what is still kept is freed */
+void ForgetObsOutput();
 bool ObsStreamStopPending();
 /* Calls back once OBS no longer prepares or connects: the stream is up, or not */
 void WhenObsStreamSettled(QObject *context, const std::function<void(bool up)> &then);
