@@ -10,6 +10,8 @@ the Free Software Foundation; either version 2 of the License, or
 
 #include "audio-tap.hpp"
 
+#include <util/platform.h>
+
 #include <algorithm>
 #include <cstdint>
 
@@ -17,8 +19,12 @@ the Free Software Foundation; either version 2 of the License, or
  * audio a little late; this has to cover that, the timestamps keep it in
  * sync with the video anyway. */
 static constexpr uint64_t kDelayNs = 300000000ULL;
-/* Larger timestamp jumps restart the buffer instead of being bridged */
-static constexpr uint64_t kJumpNs = 100000000ULL;
+/* Larger timestamp jumps restart the buffer instead of being bridged. The same
+ * limit as in libobs: otherwise the track drifts apart from OBS' own tracks. */
+static constexpr uint64_t kJumpNs = 70000000ULL;
+/* Time stamps this far from the system clock, or from what should come next,
+ * belong to another clock (the same limit as in libobs) */
+static constexpr uint64_t kOtherClockNs = 2000000000ULL;
 /* Never keep more than this much audio */
 static constexpr uint64_t kMaxBufferNs = 3000000000ULL;
 
@@ -64,6 +70,24 @@ SourceAudioTap::~SourceAudioTap()
 		audio_output_close(audio);
 }
 
+static uint64_t Distance(uint64_t a, uint64_t b)
+{
+	return a > b ? a - b : b - a;
+}
+
+/* Microphones use the system clock, media files and some devices their own one.
+ * libobs converts the time stamps for its mix, but hands out the original ones. */
+uint64_t SourceAudioTap::SystemTime(uint64_t timestamp, uint32_t frames)
+{
+	const uint64_t now = os_gettime_ns();
+	if (Distance(timestamp, now) < kOtherClockNs)
+		clockOffset = 0;
+	else if (!nextTs || Distance(timestamp, nextTs) > kOtherClockNs)
+		clockOffset = now - timestamp;
+	nextTs = timestamp + audio_frames_to_ns(rate, frames);
+	return timestamp + clockOffset;
+}
+
 void SourceAudioTap::OnCapture(void *param, obs_source_t *source, const struct audio_data *data, bool muted)
 {
 	auto *self = static_cast<SourceAudioTap *>(param);
@@ -72,17 +96,17 @@ void SourceAudioTap::OnCapture(void *param, obs_source_t *source, const struct a
 
 	/* As heard in the mixer: fader and mute applied, sync offset included */
 	const float volume = muted ? 0.0f : obs_source_get_volume(source);
-	const uint64_t ts = data->timestamp + (uint64_t)obs_source_get_sync_offset(source);
+	const uint64_t offset = (uint64_t)obs_source_get_sync_offset(source);
 
 	std::lock_guard<std::mutex> lock(self->mutex);
+	const uint64_t ts = self->SystemTime(data->timestamp, data->frames) + offset;
 
 	const size_t buffered = self->buffer[0].size();
 	if (buffered == 0) {
 		self->bufferTs = ts;
 	} else {
 		const uint64_t expected = self->bufferTs + audio_frames_to_ns(self->rate, buffered);
-		const uint64_t diff = ts > expected ? ts - expected : expected - ts;
-		if (diff > kJumpNs) {
+		if (Distance(ts, expected) > kJumpNs) {
 			for (size_t ch = 0; ch < self->channels; ch++)
 				self->buffer[ch].clear();
 			self->bufferTs = ts;

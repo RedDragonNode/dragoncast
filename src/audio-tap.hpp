@@ -37,6 +37,7 @@ public:
 private:
 	SourceAudioTap() = default;
 
+	uint64_t SystemTime(uint64_t timestamp, uint32_t frames);
 	static void OnCapture(void *param, obs_source_t *source, const struct audio_data *data, bool muted);
 	static bool OnInput(void *param, uint64_t startTs, uint64_t endTs, uint64_t *newTs, uint32_t mixers,
 			    struct audio_output_data *mixes);
@@ -47,6 +48,8 @@ private:
 	std::mutex mutex;
 	std::deque<float> buffer[MAX_AUDIO_CHANNELS];
 	uint64_t bufferTs = 0; /* timestamp of the first buffered sample */
+	uint64_t clockOffset = 0;
+	uint64_t nextTs = 0; /* expected in the clock of the source, 0 = no audio yet */
 	size_t channels = 2;
 	uint32_t rate = 48000;
 };
